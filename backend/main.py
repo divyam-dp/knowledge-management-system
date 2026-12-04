@@ -15,9 +15,10 @@ async def lifespan(app: FastAPI):
     await close_mongodb_connection()
     
 app = FastAPI(
-    title="Knowledge Management System",
+    title=settings.APP_NAME,
     description="An original knowledge and =documentation respository API",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.include_router(api_router)

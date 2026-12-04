@@ -22,12 +22,15 @@ async def connect_to_mongodb() -> None:
     )
 
     try:
-        await client.admin.command("ping")
-
-        database = client[settings.MONGODB_DATABASE]
-
+        await client.admin.command("ping") #verify Atlass connectivity
+        database = client[settings.MONGODB_DATABASE] #select app database
         print("MongoDB Atlas connection established successfully.")
-
+        
+        from app.repositories.document_repository import initialize_document_indexes
+        await initialize_document_indexes()
+        print("MongoDB document indexes initialised successfully")
+        
+        
     except Exception:
         await client.close()
         client = None
