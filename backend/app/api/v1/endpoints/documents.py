@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query, status, UploadFile, File, HTTPException
 
 from app.schemas.common import PaginationResponse
 from app.schemas.documents import DocumentCreateRequest, DocumentResponse
-from app.validators.file_validator import(validate_extension, validate_file_signatures)
+from app.validators.validators import(validate_extension, validate_file_signatures)
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -81,21 +81,21 @@ async def upload_documents(file: UploadFile = File(...)):
                 filesize += len(chunk)
                 
                 if filesize > MAX_FILE_SIZE:
-                    raise Exception(
-                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                        detial="File exceeds maximum aloowed size of 100MB"
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail="File exceeds maximum aloowed size of 100MB"
                     )
                 destination.write(chunk)
                 
         if filesize == 0:
-            raise Exception(
+            raise HTTPException(
                 status_code = status.HTTP_400_BAD_REQUEST,
                 detiail="Empty files are not allowed"
             )
             
     except Exception:
         if storage_path.exists():
-            storage_path.unlink
+            storage_path.unlink()
         raise
     finally:
         await file.close()
