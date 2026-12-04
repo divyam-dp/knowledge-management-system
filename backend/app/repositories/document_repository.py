@@ -164,3 +164,48 @@ async def get_documents_paginated(page: int, limit: int) -> dict:
         "items": documents,
         "total": total,
     }
+
+async def rename_document(
+    document_id: str,
+    new_name: str,
+) -> dict | None:
+    """
+    Rename an active document in MongoDB.
+
+    Only the document name is updated.
+    The document ID and physical storage information remain unchanged.
+    """
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    query = {
+        "_id": document_id,
+        "$or": [
+            {"is_deleted": False},
+            {"is_deleted": {"$exists": False}},
+        ],
+    }
+
+    result = await collection.update_one(
+        query,
+        {
+            "$set": {
+                "name": new_name,
+            }
+        },
+    )
+
+    if result.matched_count == 0:
+        return None
+
+    updated_document = await collection.find_one(
+        {"_id": document_id}
+    )
+
+    if updated_document is None:
+        return None
+
+    updated_document["id"] = updated_document.pop("_id")
+
+    return updated_document

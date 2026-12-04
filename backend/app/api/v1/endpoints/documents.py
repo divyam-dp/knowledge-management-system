@@ -11,6 +11,8 @@ from fastapi.responses import FileResponse
 from app.schemas.documents import (
     DocumentResponse,
     PaginatedDocumentResponse,
+    DocumentCreateRequest,
+    DocumentRenameRequest
 )
 
 from app.validators.validators import (
@@ -26,6 +28,7 @@ from app.repositories.document_repository import (
     get_documents_by_name,
     get_documents_paginated,
     document_name_exists,
+    rename_document,
 )
 
 
@@ -239,3 +242,69 @@ async def get_document(document_id: str):
         )
 
     return document
+
+@router.patch(
+    "/by-name/rename",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def rename_document_by_filename(
+    name: str = Query(..., min_length=1),
+    request: DocumentRenameRequest = ...,
+):
+    # 1. Find the active document using its current filename.
+    documents = await get_documents_by_name(name)
+
+    if not documents:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+
+    # 2. Do not arbitrarily rename when filenames are ambiguous.
+    if len(documents) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Multiple documents found with this filename. "
+                "Use a unique filename before renaming."
+            ),
+        )
+
+    document = documents[0]
+    document_id = document["id"]
+
+    # 3. Validate the new filename.
+    old_extension = Path(document["name"]).suffix.lower()
+    new_extension = validate_extension(request.name)
+
+    if old_extension != new_extension:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Changing a document's file extension is not allowed",
+        )
+
+    # 4. Check for duplicate names in the same folder.
+    if await document_name_exists(
+        filename=request.name,
+        folder_id=document.get("folder_id"),
+        exclude_document_id=document_id,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A document with this filename already exists in this folder",
+        )
+
+    # 5. Update only the document name in MongoDB.
+    updated_document = await rename_document(
+        document_id=document_id,
+        new_name=request.name,
+    )
+
+    if updated_document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+
+    return updated_document

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from datetime import datetime
 
 class DocumentCreateRequest(BaseModel):
@@ -28,3 +28,19 @@ class PaginationMetadata(BaseModel):
 class PaginatedDocumentResponse(BaseModel):
     items: list[DocumentResponse]
     pagination: PaginationMetadata
+
+class DocumentRenameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Filename cannot be empty")
+
+        if "/" in value or "\\" in value:
+            raise ValueError("Filename must not contain directory paths")
+
+        return value
