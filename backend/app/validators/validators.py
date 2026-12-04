@@ -16,6 +16,13 @@ FILE_SIGNATURES = {
 }
 
 def validate_extension(filename: str)-> str:
+    #reject directory paths
+    if "/" in filename or "\\" in filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Filename must not contain directory paths",
+        )
+    
     #reject empty filename
     if not filename or not filename.strip():
         raise HTTPException(
