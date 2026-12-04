@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 
 class DocumentCreateRequest(BaseModel):
-    name: str = Field(min=1, max=255)
+    name: str = Field(min_length=1, max_length=255)
     description: str | None = None
     content_type: str
     size: int = Field(ge=0)
@@ -10,7 +10,7 @@ class DocumentCreateRequest(BaseModel):
             
 class DocumentResponse(BaseModel):
     id: str
-    name: str = Field(min=1, max=255) #prevents empty doc name
+    name: str = Field(min_length=1, max_length=255) #prevents empty doc name
     description: str | None = None
     content_type: str
     size: int = Field(ge=0)#prevents negative file size

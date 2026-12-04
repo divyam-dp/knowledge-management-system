@@ -1,5 +1,19 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.api.v1.router import api_router
+from app.core.config import settings
+from app.db.mongodb import(
+    connect_to_mongodb,
+    close_mongodb_connection,
+)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    #Establish MongoDB Connection during startup
+    await connect_to_mongodb()
+    yield
+    await close_mongodb_connection()
+    
 app = FastAPI(
     title="Knowledge Management System",
     description="An original knowledge and =documentation respository API",
@@ -11,5 +25,7 @@ app.include_router(api_router)
 @app.get("/")
 def root():
     return {
-            "message": "Knowledge Mangement System API",
-        }
+        "message": "Knowledge Mangement System API",
+        "database": "MongoDB Atlas",
+        "status": "running",
+    }

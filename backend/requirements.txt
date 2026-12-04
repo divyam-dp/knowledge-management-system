@@ -1,4 +1,7 @@
 fastapi
 uvicorn[standard]
 pydantic
+pydantic-settings
 python-multipart
+
+pymongo>=4.13,<5
