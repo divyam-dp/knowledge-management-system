@@ -1,10 +1,8 @@
 
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
 from pymongo import ASCENDING, DESCENDING
-
 from app.db.mongodb import get_database
-
+from app.storage.local_storage import delete_file
 
 COLLECTION_NAME = "documents"
 
@@ -326,3 +324,182 @@ async def get_deleted_document_by_id(
     document["id"] = document.pop("_id")
 
     return document
+
+
+async def restore_document(document_id: str) -> dict:
+    # Restore a document from Bin within the 14-day retention period, at original file location
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    # Find the document only if it is currently in Bin.
+    document = await collection.find_one({
+        "_id": document_id,
+        "is_deleted": True,
+        "permanent_delete_in_progress": {"$ne": True},
+    })
+
+    if document is None:
+        return {"status": "not_found"}
+
+    deleted_at = document.get("deleted_at")
+
+    # Documents without a deletion timestamp cannot be safely restored.
+    if deleted_at is None:
+        return {"status": "expired"}
+
+    # PyMongo may return a naive datetime. Treat it as UTC.
+    if deleted_at.tzinfo is None:
+        deleted_at = deleted_at.replace(tzinfo=timezone.utc)
+
+    now = datetime.now(timezone.utc)
+    retention_cutoff = now - timedelta(days=14)
+
+    if deleted_at < retention_cutoff:
+        return {"status": "expired"}
+
+    # Prevent restoring a document if an active document
+    # already has the same name in its original folder.
+    duplicate_exists = await document_name_exists(
+        filename=document["name"],
+        folder_id=document.get("folder_id"),
+    )
+
+    if duplicate_exists:
+        return {"status": "conflict"}
+
+    # Use the original deletion timestamp in the update query
+    # to prevent restoring a document changed concurrently.
+    result = await collection.update_one(
+        {
+            "_id": document_id,
+            "is_deleted": True,
+            "deleted_at": document["deleted_at"],
+        },
+        {
+            "$set": {
+                "is_deleted": False,
+                "status": "active",
+            },
+            "$unset": {
+                "deleted_at": "",
+            },
+        },
+    )
+
+    if result.matched_count == 0:
+        return {"status": "conflict"}
+
+    restored_document = await collection.find_one({
+        "_id": document_id,
+        "is_deleted": False,
+    })
+
+    if restored_document is None:
+        return {"status": "conflict"}
+
+    restored_document["id"] = restored_document.pop("_id")
+
+    return {
+        "status": "restored",
+        "document": restored_document,
+    }
+    
+    
+async def permanently_delete_document(document_id: str) -> dict:
+    ## Permanently delete a document from Bin.
+    ## Physical file deletion happens before MongoDB metadata deletion.
+    ## Only documents within the 14-day retention period are eligible.
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    document = await collection.find_one({
+        "_id": document_id,
+        "is_deleted": True,
+        "permanent_delete_in_progress": {"$ne": True},
+    })
+
+    if document is None:
+        return {"status": "not_found"}
+
+    deleted_at = document.get("deleted_at")
+
+    if deleted_at is None:
+        return {"status": "expired"}
+
+    # Treat naive MongoDB datetimes as UTC.
+    if deleted_at.tzinfo is None:
+        deleted_at = deleted_at.replace(tzinfo=timezone.utc)
+
+    retention_cutoff = datetime.now(timezone.utc) - timedelta(days=14)
+
+    if deleted_at < retention_cutoff:
+        return {"status": "expired"}
+
+    storage_path = document.get("storage_path")
+
+    if not storage_path:
+        return {"status": "missing_path"}
+
+    # Atomically claim the document to prevent concurrent restoration.
+    claim_result = await collection.update_one(
+        {
+            "_id": document_id,
+            "is_deleted": True,
+            "deleted_at": document["deleted_at"],
+            "permanent_delete_in_progress": {"$ne": True},
+        },
+        {
+            "$set": {
+                "permanent_delete_in_progress": True,
+            }
+        },
+    )
+
+    if claim_result.matched_count == 0:
+        return {"status": "conflict"}
+
+    # Delete the physical file first.
+    try:
+        delete_file(storage_path)
+
+    except FileNotFoundError:
+        # The physical file is already absent.
+        # Continue removing its Bin metadata.
+
+        pass
+
+    except (OSError, ValueError):
+        # Keep MongoDB metadata so the operation can be investigated
+        # or retried. Release the deletion claim.
+        await collection.update_one(
+            {
+                "_id": document_id,
+                "permanent_delete_in_progress": True,
+            },
+            {
+                "$unset": {
+                    "permanent_delete_in_progress": "",
+                }
+            },
+        )
+
+        return {"status": "storage_error"}
+
+    # Remove metadata only after physical file deletion succeeds
+    # or the physical file is confirmed missing.
+    result = await collection.delete_one({
+        "_id": document_id,
+        "is_deleted": True,
+        "deleted_at": document["deleted_at"],
+        "permanent_delete_in_progress": True,
+    })
+
+    if result.deleted_count == 0:
+        return {"status": "conflict"}
+
+    return {
+        "status": "deleted",
+        "document_id": document_id,
+        "name": document["name"],
+    }

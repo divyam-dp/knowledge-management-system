@@ -1,0 +1,101 @@
+from uuid import uuid4
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, HTTPException, Query, status
+
+from app.schemas.folders import (
+    FolderCreateRequest,
+    FolderResponse,
+    FolderListResponse,
+)
+
+from app.repositories.folder_repository import (
+    create_folder,
+    get_folders,
+    folder_name_exists,
+    get_folder_by_id,
+)
+
+
+router = APIRouter(
+    prefix="/folders",
+    tags=["Folders"],
+)
+
+
+@router.post(
+    "/",
+    response_model=FolderResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_new_folder(
+    request: FolderCreateRequest,
+):
+    parent_folder_id = request.parent_folder_id
+
+    # Validate the parent folder when creating a nested folder.
+    if parent_folder_id is not None:
+        parent_folder = await get_folder_by_id(parent_folder_id)
+
+        if parent_folder is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Parent folder not found",
+            )
+
+    if await folder_name_exists(
+        request.name,
+        parent_folder_id,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A folder with this name already exists under this parent",
+        )
+
+    now = datetime.now(timezone.utc)
+
+    folder = {
+        "id": str(uuid4()),
+        "name": request.name,
+        "parent_folder_id": parent_folder_id,
+        "created_at": now,
+        "updated_at": now,
+        "created_by": "EMP001",
+        "is_deleted": False,
+    }
+
+    return await create_folder(folder)
+
+
+@router.get(
+    "/",
+    response_model=FolderListResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def list_folders(
+    parent_folder_id: str | None = Query(default=None),
+):
+    folders = await get_folders(parent_folder_id)
+
+    return {
+        "items": folders,
+        "total": len(folders),
+    }
+
+
+@router.get(
+    "/{folder_id}",
+    response_model=FolderResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_folder_details(folder_id: str):
+
+    folder = await get_folder_by_id(folder_id)
+
+    if folder is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Folder not found",
+        )
+
+    return folder

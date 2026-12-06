@@ -39,6 +39,8 @@ from app.repositories.document_repository import (
     get_deleted_documents_paginated,
     get_deleted_documents_by_name,
     get_deleted_document_by_id,
+    restore_document as restore_document_repository,
+    permanently_delete_document as permanently_delete_document_repository,
 )
 
 
@@ -49,11 +51,7 @@ router = APIRouter(
     tags=["Documents"],
 )
 
-
-# ============================================================
 # 1. UPLOAD DOCUMENT
-# ============================================================
-
 @router.post(
     "/upload",
     response_model=DocumentResponse,
@@ -126,10 +124,7 @@ async def upload_documents(file: UploadFile = File(...)):
         await file.close()
 
 
-# ============================================================
 # 2. LIST ACTIVE DOCUMENTS
-# ============================================================
-
 @router.get(
     "/",
     response_model=PaginatedDocumentResponse,
@@ -153,11 +148,7 @@ async def list_documents(
         },
     }
 
-
-# ============================================================
 # 3. ACTIVE DOCUMENT SEARCH BY NAME
-# ============================================================
-
 @router.get(
     "/by-name",
     response_model=list[DocumentResponse],
@@ -176,11 +167,7 @@ async def get_documents_by_filename(
 
     return documents
 
-
-# ============================================================
 # 4. DOCUMENT BIN - PAGINATED LIST
-# ============================================================
-
 @router.get(
     "/bin",
     status_code=status.HTTP_200_OK,
@@ -203,11 +190,7 @@ async def list_deleted_documents(
         },
     }
 
-
-# ============================================================
 # 5. DOCUMENT BIN - SEARCH BY NAME
-# ============================================================
-
 @router.get(
     "/bin/by-name",
     status_code=status.HTTP_200_OK,
@@ -225,11 +208,7 @@ async def get_deleted_documents_by_filename(
 
     return documents
 
-
-# ============================================================
 # 6. DOCUMENT BIN - GET DELETED DOCUMENT BY ID
-# ============================================================
-
 @router.get(
     "/bin/{document_id}",
     status_code=status.HTTP_200_OK,
@@ -245,11 +224,7 @@ async def get_deleted_document_details(document_id: str):
 
     return document
 
-
-# ============================================================
-# 7. DOWNLOAD ACTIVE DOCUMENT BY NAME
-# ============================================================
-
+# 6. DOWNLOAD ACTIVE DOCUMENT BY NAME
 @router.get(
     "/download",
     status_code=status.HTTP_200_OK,
@@ -329,11 +304,7 @@ async def download_document_by_name(
         filename=document["name"],
     )
 
-
-# ============================================================
-# 8. DOWNLOAD ACTIVE DOCUMENT BY ID
-# ============================================================
-
+# 7. DOWNLOAD ACTIVE DOCUMENT BY ID
 @router.get(
     "/{document_id}/download",
     status_code=status.HTTP_200_OK,
@@ -384,11 +355,7 @@ async def download_document_by_id(document_id: str):
         filename=document["name"],
     )
 
-
-# ============================================================
-# 9. RENAME ACTIVE DOCUMENT BY NAME
-# ============================================================
-
+# 8. RENAME ACTIVE DOCUMENT BY NAME
 @router.patch(
     "/by-name/rename",
     response_model=DocumentResponse,
@@ -455,11 +422,7 @@ async def rename_document_by_filename(
 
     return updated_document
 
-
-# ============================================================
-# 10. SOFT DELETE - MOVE DOCUMENT TO BIN
-# ============================================================
-
+# 9. SOFT DELETE - MOVE DOCUMENT TO BIN
 @router.delete(
     "/{document_id}",
     status_code=status.HTTP_200_OK,
@@ -480,23 +443,133 @@ async def delete_document(document_id: str):
         "deleted_at": deleted_document["deleted_at"],
     }
 
-
-# ============================================================
-# 11. GET ACTIVE DOCUMENT BY ID
-# ============================================================
-
-@router.get(
-    "/{document_id}",
+# 10. RESTORE DOCUMENT FROM BIN BY NAME
+@router.post(
+    "/bin/by-name/restore",
     status_code=status.HTTP_200_OK,
 )
-async def get_document(document_id: str):
+async def restore_document_from_bin_by_name(
+    name: str = Query(..., min_length=1),
+):
 
-    document = await get_document_by_id(document_id)
+    documents = await get_deleted_documents_by_name(name)
 
-    if document is None or document.get("is_deleted", False):
+    if not documents:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found",
+            detail="No deleted document found with this filename",
         )
 
-    return document
+    if len(documents) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": (
+                    "Multiple deleted documents have this filename. "
+                    "Restoration is ambiguous."
+                ),
+                "documents": [
+                    {
+                        "name": document["name"],
+                        "folder_id": document.get("folder_id"),
+                        "deleted_at": document.get("deleted_at"),
+                    }
+                    for document in documents
+                ],
+            },
+        )
+
+    document = documents[0]
+
+    result = await restore_document_repository(document["id"])
+
+    if result["status"] == "not_found":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found in bin",
+        )
+
+    if result["status"] == "expired":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Document retention period has expired",
+        )
+
+    if result["status"] == "conflict":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Document could not be restored due to a filename "
+                "conflict or concurrent modification"
+            ),
+        )
+
+    restored_document = result["document"]
+
+    return {
+        "message": "Document restored successfully",
+        "name": restored_document["name"],
+        "folder_id": restored_document.get("folder_id"),
+    }
+
+
+# 11. PERMANENTLY DELETE DOCUMENT FROM BIN BY NAME
+@router.delete(
+    "/bin/by-name/permanent",
+    status_code=status.HTTP_200_OK,
+)
+async def permanently_delete_document_from_bin(
+    name: str = Query(..., min_length=1),
+):
+    documents = await get_deleted_documents_by_name(name)
+
+    if not documents:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No deleted document found with this filename",
+        )
+
+    if len(documents) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Multiple deleted documents have this filename. Permanent deletion is ambiguous.",
+        )
+
+    result = await permanently_delete_document_repository(
+        documents[0]["id"]
+    )
+
+    if result["status"] == "not_found":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found in bin",
+        )
+
+    if result["status"] == "expired":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Document has exceeded its retention period",
+        )
+
+    if result["status"] == "missing_path":
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Document storage path is missing",
+        )
+
+    if result["status"] == "storage_error":
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Physical file deletion failed",
+        )
+
+    if result["status"] == "conflict":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Document is being modified. Please retry.",
+        )
+
+    return {
+        "message": "Document permanently deleted successfully",
+        "name": result["name"],
+    }

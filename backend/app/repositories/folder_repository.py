@@ -1,0 +1,100 @@
+from datetime import datetime, timezone
+from pymongo import ASCENDING
+from app.db.mongodb import get_database
+
+COLLECTION_NAME = "folders"
+
+
+async def initialize_folder_indexes() -> None:
+    # Create indexes required for folder operations.
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    await collection.create_index(
+        [("parent_folder_id", ASCENDING)]
+    )
+
+    await collection.create_index(
+        [("is_deleted", ASCENDING)]
+    )
+
+
+async def create_folder(folder_data: dict) -> dict:
+    """Create a new folder."""
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    folder = folder_data.copy()
+    folder["_id"] = folder.pop("id")
+
+    folder.setdefault("created_at", datetime.now(timezone.utc))
+    folder.setdefault("updated_at", datetime.now(timezone.utc))
+    folder.setdefault("is_deleted", False)
+
+    await collection.insert_one(folder)
+
+    return {
+        **folder,
+        "id": folder["_id"],
+    }
+
+
+async def get_folders(
+    parent_folder_id: str | None = None,
+) -> list[dict]:
+    # List folders under a specified parent.
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    cursor = collection.find({
+        "parent_folder_id": parent_folder_id,
+        "is_deleted": False,
+    }).sort("name", ASCENDING)
+
+    folders = await cursor.to_list(length=1000)
+
+    for folder in folders:
+        folder["id"] = folder.pop("_id")
+
+    return folders
+
+
+async def folder_name_exists(
+    name: str,
+    parent_folder_id: str | None,
+) -> bool:
+    #Check for duplicate folder names under the same parent.
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    existing = await collection.find_one(
+        {
+            "name": name,
+            "parent_folder_id": parent_folder_id,
+            "is_deleted": False,
+        },
+        {"_id": 1},
+    )
+
+    return existing is not None
+
+async def get_folder_by_id(folder_id: str) -> dict | None:
+    # Retrieve an active folder by ID.
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    folder = await collection.find_one({
+        "_id": folder_id,
+        "is_deleted": False,
+    })
+
+    if folder is None:
+        return None
+
+    folder["id"] = folder.pop("_id")
+
+    return folder
