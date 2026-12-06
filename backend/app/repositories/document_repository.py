@@ -209,3 +209,120 @@ async def rename_document(
     updated_document["id"] = updated_document.pop("_id")
 
     return updated_document
+
+async def soft_delete_document(document_id: str) -> dict | None:
+    """Move an active document to the bin without deleting its file."""
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    query = {
+        "_id": document_id,
+        "$or": [
+            {"is_deleted": False},
+            {"is_deleted": {"$exists": False}},
+        ],
+    }
+
+    deleted_at = datetime.now(timezone.utc)
+
+    result = await collection.update_one(
+        query,
+        {
+            "$set": {
+                "is_deleted": True,
+                "deleted_at": deleted_at,
+            }
+        },
+    )
+
+    if result.matched_count == 0:
+        return None
+
+    deleted_document = await collection.find_one(
+        {"_id": document_id}
+    )
+
+    if deleted_document is None:
+        return None
+
+    deleted_document["id"] = deleted_document.pop("_id")
+
+    return deleted_document
+
+
+async def get_deleted_documents_paginated(
+    page: int,
+    limit: int,
+) -> dict:
+    """Retrieve deleted documents with pagination."""
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    query = {"is_deleted": True}
+    skip = (page - 1) * limit
+
+    total = await collection.count_documents(query)
+
+    cursor = (
+        collection.find(query)
+        .sort([
+            ("deleted_at", DESCENDING),
+            ("_id", DESCENDING),
+        ])
+        .skip(skip)
+        .limit(limit)
+    )
+
+    documents = await cursor.to_list(length=limit)
+
+    for document in documents:
+        document["id"] = document.pop("_id")
+
+    return {
+        "items": documents,
+        "total": total,
+    }
+
+
+async def get_deleted_documents_by_name(
+    filename: str,
+) -> list[dict]:
+    """Find deleted documents by exact filename."""
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    cursor = collection.find({
+        "name": filename,
+        "is_deleted": True,
+    }).sort("deleted_at", DESCENDING)
+
+    documents = await cursor.to_list(length=100)
+
+    for document in documents:
+        document["id"] = document.pop("_id")
+
+    return documents
+
+
+async def get_deleted_document_by_id(
+    document_id: str,
+) -> dict | None:
+    """Retrieve a deleted document using its UUID."""
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    document = await collection.find_one({
+        "_id": document_id,
+        "is_deleted": True,
+    })
+
+    if document is None:
+        return None
+
+    document["id"] = document.pop("_id")
+
+    return document

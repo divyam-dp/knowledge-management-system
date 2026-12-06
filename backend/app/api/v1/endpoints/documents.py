@@ -5,14 +5,20 @@ from pathlib import Path
 from datetime import datetime, timezone
 from math import ceil
 
-from fastapi import APIRouter, status, UploadFile, File, HTTPException, Query
+from fastapi import (
+    APIRouter,
+    status,
+    UploadFile,
+    File,
+    HTTPException,
+    Query,
+)
 from fastapi.responses import FileResponse
 
 from app.schemas.documents import (
     DocumentResponse,
     PaginatedDocumentResponse,
-    DocumentCreateRequest,
-    DocumentRenameRequest
+    DocumentRenameRequest,
 )
 
 from app.validators.validators import (
@@ -29,13 +35,24 @@ from app.repositories.document_repository import (
     get_documents_paginated,
     document_name_exists,
     rename_document,
+    soft_delete_document,
+    get_deleted_documents_paginated,
+    get_deleted_documents_by_name,
+    get_deleted_document_by_id,
 )
 
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/documents", tags=["Documents"])
+router = APIRouter(
+    prefix="/documents",
+    tags=["Documents"],
+)
 
+
+# ============================================================
+# 1. UPLOAD DOCUMENT
+# ============================================================
 
 @router.post(
     "/upload",
@@ -109,24 +126,9 @@ async def upload_documents(file: UploadFile = File(...)):
         await file.close()
 
 
-@router.get(
-    "/by-name",
-    response_model=list[DocumentResponse],
-    status_code=status.HTTP_200_OK,
-)
-async def get_documents_by_filename(
-    name: str = Query(..., min_length=1),
-):
-    documents = await get_documents_by_name(name)
-
-    if not documents:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No documents found with this filename",
-        )
-
-    return documents
-
+# ============================================================
+# 2. LIST ACTIVE DOCUMENTS
+# ============================================================
 
 @router.get(
     "/",
@@ -151,6 +153,102 @@ async def list_documents(
         },
     }
 
+
+# ============================================================
+# 3. ACTIVE DOCUMENT SEARCH BY NAME
+# ============================================================
+
+@router.get(
+    "/by-name",
+    response_model=list[DocumentResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def get_documents_by_filename(
+    name: str = Query(..., min_length=1),
+):
+    documents = await get_documents_by_name(name)
+
+    if not documents:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No documents found with this filename",
+        )
+
+    return documents
+
+
+# ============================================================
+# 4. DOCUMENT BIN - PAGINATED LIST
+# ============================================================
+
+@router.get(
+    "/bin",
+    status_code=status.HTTP_200_OK,
+)
+async def list_deleted_documents(
+    page: int = Query(1, ge=1),
+    limit: int = Query(10, ge=1, le=100),
+):
+    result = await get_deleted_documents_paginated(page, limit)
+
+    total_pages = ceil(result["total"] / limit)
+
+    return {
+        "items": result["items"],
+        "pagination": {
+            "page": page,
+            "limit": limit,
+            "total": result["total"],
+            "total_pages": total_pages,
+        },
+    }
+
+
+# ============================================================
+# 5. DOCUMENT BIN - SEARCH BY NAME
+# ============================================================
+
+@router.get(
+    "/bin/by-name",
+    status_code=status.HTTP_200_OK,
+)
+async def get_deleted_documents_by_filename(
+    name: str = Query(..., min_length=1),
+):
+    documents = await get_deleted_documents_by_name(name)
+
+    if not documents:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No deleted documents found with this filename",
+        )
+
+    return documents
+
+
+# ============================================================
+# 6. DOCUMENT BIN - GET DELETED DOCUMENT BY ID
+# ============================================================
+
+@router.get(
+    "/bin/{document_id}",
+    status_code=status.HTTP_200_OK,
+)
+async def get_deleted_document_details(document_id: str):
+    document = await get_deleted_document_by_id(document_id)
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Deleted document not found in bin",
+        )
+
+    return document
+
+
+# ============================================================
+# 7. DOWNLOAD ACTIVE DOCUMENT BY NAME
+# ============================================================
 
 @router.get(
     "/download",
@@ -196,10 +294,15 @@ async def download_document_by_name(
 
     document = documents[0]
 
-    storage_path = Path(
-        document.get("storage_path", "")
-    ).resolve()
+    stored_path = document.get("storage_path")
 
+    if not stored_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored file not found",
+        )
+
+    storage_path = Path(stored_path).resolve()
     storage_root = local_storage.STORAGE_DIR.resolve()
 
     try:
@@ -227,21 +330,64 @@ async def download_document_by_name(
     )
 
 
+# ============================================================
+# 8. DOWNLOAD ACTIVE DOCUMENT BY ID
+# ============================================================
+
 @router.get(
-    "/{document_id}",
-    response_model=DocumentResponse,
+    "/{document_id}/download",
     status_code=status.HTTP_200_OK,
 )
-async def get_document(document_id: str):
+async def download_document_by_id(document_id: str):
+
     document = await get_document_by_id(document_id)
 
-    if document is None:
+    if document is None or document.get("is_deleted", False):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found",
         )
 
-    return document
+    stored_path = document.get("storage_path")
+
+    if not stored_path:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored file not found",
+        )
+
+    storage_path = Path(stored_path).resolve()
+    storage_root = local_storage.STORAGE_DIR.resolve()
+
+    # Prevent access outside the configured storage directory.
+    try:
+        storage_path.relative_to(storage_root)
+
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored file not found",
+        )
+
+    if not storage_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored file not found",
+        )
+
+    return FileResponse(
+        path=str(storage_path),
+        media_type=document.get(
+            "content_type",
+            "application/octet-stream",
+        ),
+        filename=document["name"],
+    )
+
+
+# ============================================================
+# 9. RENAME ACTIVE DOCUMENT BY NAME
+# ============================================================
 
 @router.patch(
     "/by-name/rename",
@@ -252,7 +398,7 @@ async def rename_document_by_filename(
     name: str = Query(..., min_length=1),
     request: DocumentRenameRequest = ...,
 ):
-    # 1. Find the active document using its current filename.
+    # Find the active document using its current filename.
     documents = await get_documents_by_name(name)
 
     if not documents:
@@ -261,7 +407,7 @@ async def rename_document_by_filename(
             detail="Document not found",
         )
 
-    # 2. Do not arbitrarily rename when filenames are ambiguous.
+    # Do not arbitrarily rename when filenames are ambiguous.
     if len(documents) > 1:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -274,7 +420,7 @@ async def rename_document_by_filename(
     document = documents[0]
     document_id = document["id"]
 
-    # 3. Validate the new filename.
+    # Validate the new filename.
     old_extension = Path(document["name"]).suffix.lower()
     new_extension = validate_extension(request.name)
 
@@ -284,7 +430,7 @@ async def rename_document_by_filename(
             detail="Changing a document's file extension is not allowed",
         )
 
-    # 4. Check for duplicate names in the same folder.
+    # Check for duplicate names in the same folder.
     if await document_name_exists(
         filename=request.name,
         folder_id=document.get("folder_id"),
@@ -295,7 +441,7 @@ async def rename_document_by_filename(
             detail="A document with this filename already exists in this folder",
         )
 
-    # 5. Update only the document name in MongoDB.
+    # Update only the document name in MongoDB.
     updated_document = await rename_document(
         document_id=document_id,
         new_name=request.name,
@@ -308,3 +454,49 @@ async def rename_document_by_filename(
         )
 
     return updated_document
+
+
+# ============================================================
+# 10. SOFT DELETE - MOVE DOCUMENT TO BIN
+# ============================================================
+
+@router.delete(
+    "/{document_id}",
+    status_code=status.HTTP_200_OK,
+)
+async def delete_document(document_id: str):
+
+    deleted_document = await soft_delete_document(document_id)
+
+    if deleted_document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active document not found",
+        )
+
+    return {
+        "message": "Document moved to bin successfully",
+        "document_id": deleted_document["id"],
+        "deleted_at": deleted_document["deleted_at"],
+    }
+
+
+# ============================================================
+# 11. GET ACTIVE DOCUMENT BY ID
+# ============================================================
+
+@router.get(
+    "/{document_id}",
+    status_code=status.HTTP_200_OK,
+)
+async def get_document(document_id: str):
+
+    document = await get_document_by_id(document_id)
+
+    if document is None or document.get("is_deleted", False):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+
+    return document
