@@ -19,6 +19,7 @@ from app.schemas.documents import (
     DocumentResponse,
     PaginatedDocumentResponse,
     DocumentRenameRequest,
+    DocumentMoveRequest,
 )
 
 from app.validators.validators import (
@@ -35,6 +36,7 @@ from app.repositories.document_repository import (
     get_documents_paginated,
     document_name_exists,
     rename_document,
+    move_document,
     soft_delete_document,
     get_deleted_documents_paginated,
     get_deleted_documents_by_name,
@@ -43,6 +45,7 @@ from app.repositories.document_repository import (
     permanently_delete_document as permanently_delete_document_repository,
 )
 
+from app.repositories.folder_repository import get_folder_by_id
 
 logger = logging.getLogger(__name__)
 
@@ -573,3 +576,65 @@ async def permanently_delete_document_from_bin(
         "message": "Document permanently deleted successfully",
         "name": result["name"],
     }
+
+@router.patch(
+    "/{document_id}/move",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def move_existing_document(
+    document_id: str,
+    request: DocumentMoveRequest,
+):
+    # Find the document.
+    document = await get_document_by_id(document_id)
+
+    if document is None or document.get("is_deleted", False):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active document not found",
+        )
+
+    destination_folder_id = request.folder_id
+    current_folder_id = document.get("folder_id")
+
+    # Validate destination folder.
+    if destination_folder_id is not None:
+        destination_folder = await get_folder_by_id(
+            destination_folder_id
+        )
+
+        if destination_folder is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Destination folder not found",
+            )
+
+    # No operation needed if the document is already there.
+    if current_folder_id == destination_folder_id:
+        return document
+
+    # Prevent duplicate filenames in the destination folder.
+    if await document_name_exists(
+        filename=document["name"],
+        folder_id=destination_folder_id,
+        exclude_document_id=document_id,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A document with this filename already exists in the destination folder",
+        )
+
+    # Perform the move.
+    updated_document = await move_document(
+        document_id=document_id,
+        destination_folder_id=destination_folder_id,
+    )
+
+    if updated_document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document could not be moved",
+        )
+
+    return updated_document

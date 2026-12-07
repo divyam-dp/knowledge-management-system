@@ -18,6 +18,22 @@ class FolderCreateRequest(BaseModel):
 
         return value
 
+
+class FolderRenameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value:str) -> str:
+        value = value.strip()
+        
+        if not value:
+            raise ValueError("Folder name cannot be empty")
+        
+        if "/" in value or "\\" in value:
+            raise ValueError("Flder name must not contain / or  //")
+        return value
+
 class FolderResponse(BaseModel):
     id: str
     name: str

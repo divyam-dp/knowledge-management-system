@@ -44,3 +44,6 @@ class DocumentRenameRequest(BaseModel):
             raise ValueError("Filename must not contain directory paths")
 
         return value
+    
+class DocumentMoveRequest(BaseModel):
+    folder_id: str | None = None

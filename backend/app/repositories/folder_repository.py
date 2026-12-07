@@ -7,7 +7,6 @@ COLLECTION_NAME = "folders"
 
 async def initialize_folder_indexes() -> None:
     # Create indexes required for folder operations.
-
     db = get_database()
     collection = db[COLLECTION_NAME]
 
@@ -21,8 +20,7 @@ async def initialize_folder_indexes() -> None:
 
 
 async def create_folder(folder_data: dict) -> dict:
-    """Create a new folder."""
-
+    #Create a new folder.
     db = get_database()
     collection = db[COLLECTION_NAME]
 
@@ -98,3 +96,23 @@ async def get_folder_by_id(folder_id: str) -> dict | None:
     folder["id"] = folder.pop("_id")
 
     return folder
+
+async def rename_folder(folder_id:str, new_name:str) -> dict | None:
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+    
+    result = await collection.update_one(
+        {
+            "_id": folder_id,
+            "is_deleted": False,
+        },
+        {
+            "$set":{
+                "name" : new_name,
+                "updated_at": datetime.now(timezone.utc),
+            }
+        },
+    )
+    if result.matched_count == 0:
+        return None
+    return await get_folder_by_id(folder_id)

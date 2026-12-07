@@ -1,6 +1,6 @@
 
 from datetime import datetime, timezone, timedelta
-from pymongo import ASCENDING, DESCENDING
+from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from app.db.mongodb import get_database
 from app.storage.local_storage import delete_file
 
@@ -503,3 +503,43 @@ async def permanently_delete_document(document_id: str) -> dict:
         "document_id": document_id,
         "name": document["name"],
     }
+
+async def move_document(
+    document_id: str,
+    destination_folder_id: str | None,
+) -> dict | None:
+    # Move an active document to another folder or root.
+
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    query = {
+        "_id": document_id,
+        "$or": [
+            {"is_deleted": False},
+            {"is_deleted": {"$exists": False}},
+        ],
+    }
+
+    result = await collection.update_one(
+        query,
+        {
+            "$set": {
+                "folder_id": destination_folder_id,
+            }
+        },
+    )
+
+    if result.matched_count == 0:
+        return None
+
+    updated_document = await collection.find_one(
+        {"_id": document_id}
+    )
+
+    if updated_document is None:
+        return None
+
+    updated_document["id"] = updated_document.pop("_id")
+
+    return updated_document

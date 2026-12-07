@@ -7,6 +7,7 @@ from app.schemas.folders import (
     FolderCreateRequest,
     FolderResponse,
     FolderListResponse,
+    FolderRenameRequest,
 )
 
 from app.repositories.folder_repository import (
@@ -14,6 +15,7 @@ from app.repositories.folder_repository import (
     get_folders,
     folder_name_exists,
     get_folder_by_id,
+    rename_folder,
 )
 
 
@@ -99,3 +101,37 @@ async def get_folder_details(folder_id: str):
         )
 
     return folder
+
+@router.patch(
+    "/{folder_id}/rename",
+    response_model=FolderResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def rename_existing_folder(
+    folder_id: str,
+    request: FolderRenameRequest,
+):
+    folder = await get_folder_by_id(folder_id)
+
+    if folder is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Folder not found",
+        )
+        
+    if folder["name"] != request.name:
+        if await folder_name_exists(
+            request.name,
+            folder["parent_folder_id"],
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A folder with this name already exists under this parent",
+            )
+
+    updated_folder = await rename_folder(
+        folder_id,
+        request.name,
+    )
+
+    return updated_folder
