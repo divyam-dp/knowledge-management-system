@@ -16,6 +16,10 @@ from app.repositories.folder_repository import (
     folder_name_exists,
     get_folder_by_id,
     rename_folder,
+    get_folder_contents,
+    folder_has_documents,
+    folder_has_child_folders,
+    soft_delete_folder,
 )
 
 
@@ -133,5 +137,68 @@ async def rename_existing_folder(
         folder_id,
         request.name,
     )
-
     return updated_folder
+
+@router.get(
+    "/{folder_id}/contents",
+    status_code=status.HTTP_200_OK,
+)
+async def get_folder_contents_endpoint(folder_id: str):
+    folder = await get_folder_by_id(folder_id)
+
+    if folder is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Folder not found",
+        )
+
+    contents = await get_folder_contents(folder_id)
+
+    return {
+        "folder": folder,
+        **contents,
+    }
+    
+
+@router.delete(
+    "/{folder_id}",
+    status_code=status.HTTP_200_OK,
+)
+async def delete_folder(folder_id: str):
+    # Verify that the folder exists and is active.
+    folder = await get_folder_by_id(folder_id)
+
+    if folder is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Folder not found",
+        )
+
+    # Prevent deletion if active documents exist.
+    if await folder_has_documents(folder_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Folder contains documents. Move or delete them first.",
+        )
+
+    # Prevent deletion if active child folders exist.
+    if await folder_has_child_folders(folder_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Folder contains child folders. Move or delete them first.",
+        )
+
+    # Soft-delete the empty folder.
+    deleted_folder = await soft_delete_folder(folder_id)
+
+    if deleted_folder is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Folder could not be deleted",
+        )
+
+    return {
+        "message": "Folder moved to bin successfully",
+        "folder_id": deleted_folder["id"],
+        "deleted_at": deleted_folder["deleted_at"],
+    }

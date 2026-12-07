@@ -34,6 +34,7 @@ class FolderRenameRequest(BaseModel):
             raise ValueError("Flder name must not contain / or  //")
         return value
 
+
 class FolderResponse(BaseModel):
     id: str
     name: str
