@@ -1,0 +1,552 @@
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from pymongo import ASCENDING
+from pymongo.errors import DuplicateKeyError
+
+from app.db.mongodb import get_database
+from app.schemas.organisations import OrgRole, MembershipStatus
+
+
+COLLECTION_NAME = "organization_members"
+USERS_COLLECTION = "users"
+ORGANIZATIONS_COLLECTION = "organizations"
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _serialize_membership(membership: dict | None) -> dict | None:
+    if membership is None:
+        return None
+
+    result = membership.copy()
+    result["id"] = str(result.pop("_id"))
+    return result
+
+
+async def initialize_organization_member_indexes():
+    """
+    Initialize indexes for organization memberships.
+
+    A user can have only one active organization membership.
+    A user can have only one membership record per organization.
+    """
+
+    collection = get_database()[COLLECTION_NAME]
+
+    await collection.create_index(
+        [("user_id", ASCENDING)],
+        unique=True,
+        partialFilterExpression={"status": MembershipStatus.ACTIVE.value},
+        name="unique_active_user_membership",
+    )
+
+    await collection.create_index(
+        [
+            ("organization_id", ASCENDING),
+            ("user_id", ASCENDING),
+        ],
+        unique=True,
+        name="unique_organization_user_membership",
+    )
+
+    await collection.create_index(
+        [
+            ("organization_id", ASCENDING),
+            ("status", ASCENDING),
+        ],
+        name="organization_membership_status",
+    )
+
+    await collection.create_index(
+        [
+            ("user_id", ASCENDING),
+            ("joined_at", ASCENDING),
+        ],
+        name="user_membership_history",
+    )
+
+
+async def create_membership(
+    user_id: str,
+    organization_id: str,
+    role: OrgRole,
+    employee_id: str | None = None,
+) -> dict:
+    """
+    Create a membership for a user in their current parent organization.
+
+    Historical memberships must be reactivated through the transfer workflow.
+    """
+
+    db = get_database()
+
+    users = db[USERS_COLLECTION]
+    organizations = db[ORGANIZATIONS_COLLECTION]
+    memberships = db[COLLECTION_NAME]
+
+    user = await users.find_one({"_id": user_id})
+
+    if not user:
+        raise ValueError("User does not exist.")
+
+    organization = await organizations.find_one(
+        {"_id": organization_id}
+    )
+
+    if not organization:
+        raise ValueError("Organization does not exist.")
+
+    if organization.get("status") != "active":
+        raise ValueError("Cannot create membership in an inactive organization.")
+
+    if user.get("parent_organization_id") != organization_id:
+        raise ValueError(
+            "Membership organization must match the user's parent organization."
+        )
+
+    owner_user_id = organization.get("owner_user_id")
+
+    if role == OrgRole.OWNER:
+        if owner_user_id != user_id:
+            raise ValueError(
+                "Only the designated organization owner can have the Owner role."
+            )
+
+    elif owner_user_id == user_id:
+        raise ValueError(
+            "The designated organization owner must have the Owner role."
+        )
+
+    existing_active = await memberships.find_one(
+        {
+            "user_id": user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    if existing_active:
+        raise ValueError(
+            "User already has an active organization membership."
+        )
+
+    existing_membership = await memberships.find_one(
+        {
+            "organization_id": organization_id,
+            "user_id": user_id,
+        }
+    )
+
+    if existing_membership:
+        raise ValueError(
+            "Historical membership already exists. "
+            "Use the organization transfer workflow to reactivate it."
+        )
+
+    now = _utc_now()
+
+    membership = {
+        "_id": str(uuid4()),
+        "user_id": user_id,
+        "organization_id": organization_id,
+        "employee_id": employee_id,
+        "role": role.value,
+        "status": MembershipStatus.ACTIVE.value,
+        "joined_at": now,
+        "left_at": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    try:
+        await memberships.insert_one(membership)
+    except DuplicateKeyError as exc:
+        raise ValueError(
+            "Membership already exists or user already has an active membership."
+        ) from exc
+
+    return _serialize_membership(membership)
+
+
+async def get_membership(
+    organization_id: str,
+    user_id: str,
+) -> dict | None:
+    """Retrieve a user's membership in a specific organization."""
+
+    collection = get_database()[COLLECTION_NAME]
+
+    membership = await collection.find_one(
+        {
+            "organization_id": organization_id,
+            "user_id": user_id,
+        }
+    )
+
+    return _serialize_membership(membership)
+
+
+async def get_active_membership_by_user(user_id: str) -> dict | None:
+    """Retrieve the user's current active organization membership."""
+
+    collection = get_database()[COLLECTION_NAME]
+
+    membership = await collection.find_one(
+        {
+            "user_id": user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    return _serialize_membership(membership)
+
+
+async def get_memberships_by_organization(
+    organization_id: str,
+    status: MembershipStatus | None = None,
+) -> list[dict]:
+    """Retrieve memberships belonging to an organization."""
+
+    collection = get_database()[COLLECTION_NAME]
+
+    query = {"organization_id": organization_id}
+
+    if status is not None:
+        query["status"] = status.value
+
+    cursor = collection.find(query).sort("created_at", ASCENDING)
+
+    memberships = await cursor.to_list(length=None)
+
+    return [
+        _serialize_membership(membership)
+        for membership in memberships
+    ]
+
+
+async def get_user_membership_history(user_id: str) -> list[dict]:
+    """Retrieve all current and historical memberships for a user."""
+
+    collection = get_database()[COLLECTION_NAME]
+
+    cursor = collection.find(
+        {"user_id": user_id}
+    ).sort("joined_at", ASCENDING)
+
+    memberships = await cursor.to_list(length=None)
+
+    return [
+        _serialize_membership(membership)
+        for membership in memberships
+    ]
+
+
+async def update_membership_role(
+    organization_id: str,
+    user_id: str,
+    new_role: OrgRole,
+) -> dict | None:
+    """
+    Update an active membership's role.
+
+    Ownership cannot be assigned or changed through this function.
+    """
+
+    db = get_database()
+
+    memberships = db[COLLECTION_NAME]
+    organizations = db[ORGANIZATIONS_COLLECTION]
+
+    if new_role == OrgRole.OWNER:
+        raise ValueError(
+            "Ownership cannot be assigned through membership role updates."
+        )
+
+    organization = await organizations.find_one(
+        {"_id": organization_id}
+    )
+
+    if not organization:
+        raise ValueError("Organization does not exist.")
+
+    if organization.get("owner_user_id") == user_id:
+        raise ValueError("The organization owner cannot be demoted.")
+
+    membership = await memberships.find_one_and_update(
+        {
+            "organization_id": organization_id,
+            "user_id": user_id,
+            "status": MembershipStatus.ACTIVE.value,
+            "role": {"$ne": OrgRole.OWNER.value},
+        },
+        {
+            "$set": {
+                "role": new_role.value,
+                "updated_at": _utc_now(),
+            }
+        },
+        return_document=True,
+    )
+
+    return _serialize_membership(membership)
+
+
+async def remove_membership(
+    organization_id: str,
+    user_id: str,
+) -> dict | None:
+    """
+    Prevent independent removal of an active primary membership.
+
+    Membership removal must be coordinated with the user's parent organization
+    update through a transfer or employee deactivation service.
+    """
+
+    db = get_database()
+
+    organizations = db[ORGANIZATIONS_COLLECTION]
+    memberships = db[COLLECTION_NAME]
+
+    organization = await organizations.find_one(
+        {"_id": organization_id}
+    )
+
+    if not organization:
+        raise ValueError("Organization does not exist.")
+
+    if organization.get("owner_user_id") == user_id:
+        raise ValueError("The organization owner cannot be removed.")
+
+    membership = await memberships.find_one(
+        {
+            "organization_id": organization_id,
+            "user_id": user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    if not membership:
+        return None
+
+    raise ValueError(
+        "An active primary membership cannot be removed independently. "
+        "Use the organization transfer or employee deactivation service."
+    )
+
+
+async def transfer_user_organization(
+    user_id: str,
+    new_organization_id: str,
+    new_role: OrgRole,
+    new_employee_id: str | None = None,
+) -> dict:
+    """
+    Transfer a user from their current organization to another organization.
+
+    The following operations happen atomically:
+    1. Validate the user and both organizations.
+    2. Validate the current membership and ownership.
+    3. Deactivate the old membership.
+    4. Create or reactivate the destination membership.
+    5. Update the user's parent organization.
+    """
+
+    if new_role == OrgRole.OWNER:
+        raise ValueError(
+            "Organization ownership cannot be assigned through employee transfer."
+        )
+
+    db = get_database()
+
+    users = db[USERS_COLLECTION]
+    organizations = db[ORGANIZATIONS_COLLECTION]
+    memberships = db[COLLECTION_NAME]
+
+    client = db.client
+
+    async with await client.start_session() as session:
+        async with session.start_transaction():
+
+            # 1. Validate user.
+            user = await users.find_one(
+                {"_id": user_id},
+                session=session,
+            )
+
+            if not user:
+                raise ValueError("User does not exist.")
+
+            if user.get("status") != "active":
+                raise ValueError("Inactive or suspended users cannot be transferred.")
+
+            # 2. Validate destination organization.
+            destination_org = await organizations.find_one(
+                {"_id": new_organization_id},
+                session=session,
+            )
+
+            if not destination_org:
+                raise ValueError("Destination organization does not exist.")
+
+            if destination_org.get("status") != "active":
+                raise ValueError("Destination organization is not active.")
+
+            if destination_org.get("owner_user_id") == user_id:
+                raise ValueError(
+                    "The destination organization owner must use the ownership workflow."
+                )
+
+            # 3. Retrieve current active membership.
+            current_membership = await memberships.find_one(
+                {
+                    "user_id": user_id,
+                    "status": MembershipStatus.ACTIVE.value,
+                },
+                session=session,
+            )
+
+            if not current_membership:
+                raise ValueError("User has no active organization membership.")
+
+            old_organization_id = current_membership["organization_id"]
+
+            if old_organization_id == new_organization_id:
+                raise ValueError(
+                    "User already belongs to the destination organization."
+                )
+
+            # 4. Validate parent organization consistency.
+            if user.get("parent_organization_id") != old_organization_id:
+                raise ValueError(
+                    "User parent organization does not match active membership."
+                )
+
+            # 5. Validate source organization.
+            source_org = await organizations.find_one(
+                {"_id": old_organization_id},
+                session=session,
+            )
+
+            if not source_org:
+                raise ValueError("Current organization does not exist.")
+
+            if source_org.get("status") != "active":
+                raise ValueError("Current organization is not active.")
+
+            # 6. Protect authoritative ownership.
+            is_designated_owner = (
+                source_org.get("owner_user_id") == user_id
+            )
+
+            has_owner_role = (
+                current_membership.get("role") == OrgRole.OWNER.value
+            )
+
+            if is_designated_owner or has_owner_role:
+                raise ValueError(
+                    "Organization owners cannot be transferred through this workflow. "
+                    "Transfer ownership first."
+                )
+
+            # 7. End the current membership.
+            now = _utc_now()
+
+            old_membership_result = await memberships.update_one(
+                {
+                    "_id": current_membership["_id"],
+                    "status": MembershipStatus.ACTIVE.value,
+                },
+                {
+                    "$set": {
+                        "status": MembershipStatus.INACTIVE.value,
+                        "left_at": now,
+                        "updated_at": now,
+                    }
+                },
+                session=session,
+            )
+
+            if old_membership_result.modified_count != 1:
+                raise ValueError(
+                    "Could not deactivate the current organization membership."
+                )
+
+            # 8. Create or reactivate destination membership.
+            existing_destination_membership = await memberships.find_one(
+                {
+                    "organization_id": new_organization_id,
+                    "user_id": user_id,
+                },
+                session=session,
+            )
+
+            if existing_destination_membership:
+                destination_membership = await memberships.find_one_and_update(
+                    {
+                        "_id": existing_destination_membership["_id"],
+                    },
+                    {
+                        "$set": {
+                            "employee_id": new_employee_id,
+                            "role": new_role.value,
+                            "status": MembershipStatus.ACTIVE.value,
+                            "joined_at": now,
+                            "left_at": None,
+                            "updated_at": now,
+                        }
+                    },
+                    return_document=True,
+                    session=session,
+                )
+
+            else:
+                destination_membership = {
+                    "_id": str(uuid4()),
+                    "user_id": user_id,
+                    "organization_id": new_organization_id,
+                    "employee_id": new_employee_id,
+                    "role": new_role.value,
+                    "status": MembershipStatus.ACTIVE.value,
+                    "joined_at": now,
+                    "left_at": None,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+
+                await memberships.insert_one(
+                    destination_membership,
+                    session=session,
+                )
+
+            # 9. Update the user's current parent organization.
+            user_update_result = await users.update_one(
+                {
+                    "_id": user_id,
+                    "parent_organization_id": old_organization_id,
+                },
+                {
+                    "$set": {
+                        "parent_organization_id": new_organization_id,
+                        "updated_at": now,
+                    }
+                },
+                session=session,
+            )
+
+            if user_update_result.modified_count != 1:
+                raise ValueError(
+                    "Could not update the user's parent organization."
+                )
+
+            return {
+                "user_id": user_id,
+                "old_organization_id": old_organization_id,
+                "new_organization_id": new_organization_id,
+                "membership": _serialize_membership(
+                    destination_membership
+                ),
+                "transferred_at": now,
+            }

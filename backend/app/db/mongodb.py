@@ -30,19 +30,48 @@ async def connect_to_mongodb() -> None:
 
         print("MongoDB Atlas connection established successfully.")
 
-        # 3. Initialize document and processing job indexes.
+        # 3. Initialize document indexes.
         from app.repositories.document_repository import (
             initialize_document_indexes,
-        )
-        from app.repositories.processing_job_repository import (
-            initialize_processing_job_indexes,
         )
 
         await initialize_document_indexes()
         print("MongoDB document indexes initialized successfully.")
 
+        # 4. Initialize processing job indexes.
+        from app.repositories.processing_job_repository import (
+            initialize_processing_job_indexes,
+        )
+
         await initialize_processing_job_indexes()
         print("MongoDB processing job indexes initialized successfully.")
+
+        # 5. Initialize user indexes.
+        from app.repositories.user_repository import (
+            initialize_user_indexes,
+        )
+
+        await initialize_user_indexes()
+        print("MongoDB user indexes initialized successfully.")
+
+        # 6. Initialize organization indexes.
+        from app.repositories.organisation_repository import (
+            initialize_organization_indexes,
+        )
+
+        await initialize_organization_indexes()
+        print("MongoDB organization indexes initialized successfully.")
+
+        # 7. Initialize organization membership indexes.
+        from app.repositories.organisation_member_repository import (
+            initialize_organization_member_indexes,
+        )
+
+        await initialize_organization_member_indexes()
+        print(
+            "MongoDB organization membership indexes "
+            "initialized successfully."
+        )
 
     except Exception:
         await client.close()

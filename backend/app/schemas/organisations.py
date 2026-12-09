@@ -1,0 +1,69 @@
+from datetime import datetime, timezone
+from enum import Enum
+from pydantic import BaseModel, ConfigDict, Field
+
+class OrgStatus(str, Enum):
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+    SUSPENDED = "suspended"
+
+class OrgRole(str, Enum):
+    OWNER = "owner"
+    ADMIN = "admin"
+    MEMBER = "member"
+    VIEWER = "viewer"
+
+class MembershipStatus(str, Enum):
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+    REMOVED = "removed"
+
+class OrgBase(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+class OrgRecord(BaseModel):
+    id: str
+    name: str
+    owner_user_id: str
+    status: OrgStatus = OrgStatus.ACTIVE
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+class OrgResponse(BaseModel):
+    id: str
+    name: str
+    owner_user_id: str
+    status: OrgStatus
+    created_at: datetime
+    updated_at: datetime
+
+class OrgMembershipRecord(BaseModel):
+    id: str
+    user_id: str
+    organization_id: str
+    role: OrgRole
+    employee_id: str | None = None
+    status: MembershipStatus = MembershipStatus.ACTIVE
+    joined_at: datetime
+    left_at: datetime | None = None
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+class OrgMembershipResponse(BaseModel):
+    id: str
+    user_id: str
+    organization_id: str
+    role: OrgRole
+    status: MembershipStatus
+    created_at: datetime
+    updated_at: datetime
