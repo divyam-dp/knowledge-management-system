@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import logging
 from fastapi import FastAPI
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -6,6 +7,9 @@ from app.db.mongodb import(
     connect_to_mongodb,
     close_mongodb_connection,
 )
+
+logging.basicConfig(level=logging.INFO,
+                    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

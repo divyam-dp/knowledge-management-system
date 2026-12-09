@@ -2,17 +2,17 @@ from pathlib import Path
 from fastapi import HTTPException, status
 
 ALLOWED_EXTENSIONS = {
-    ".txt", ".md", ".pdf", ".docx", ".xlsx", 
-    ".csv", ".json", ".jpeg", ".jpg", ".png",
+    ".txt", ".md", ".pdf", ".docx",
+    ".xlsx", ".csv", ".json",
 }
 
 FILE_SIGNATURES = {
     ".pdf": [b"%PDF-"],
     ".docx": [b"PK\x03\x04"],
     ".xlsx": [b"PK\x03\x04"],
-    ".jpg": [b"\xff\xd8\xff"],
-    ".jpeg": [b"\xff\xd8\xff"],
-    ".png": [b"\x89PNG\r\n\x1a\n"],
+    # ".jpg": [b"\xff\xd8\xff"],
+    # ".jpeg": [b"\xff\xd8\xff"],
+    # ".png": [b"\x89PNG\r\n\x1a\n"],
 }
 
 def validate_extension(filename: str)-> str:

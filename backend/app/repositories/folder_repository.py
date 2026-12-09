@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pymongo import ASCENDING
 from app.db.mongodb import get_database
 
@@ -123,7 +123,7 @@ async def get_folder_contents(folder_id: str) -> dict:
     folder_collection = db["folders"]
     
     child_folder_cursor = folder_collection.find({
-        "parent_folder": folder_id,
+        "parent_folder_id": folder_id,
         "is_deleted": False,
     }).sort("name", ASCENDING)
     
@@ -223,3 +223,123 @@ async def soft_delete_folder(folder_id: str) -> dict | None:
     deleted_folder["id"] = deleted_folder.pop("_id")
 
     return deleted_folder
+
+
+async def get_deleted_folders() -> list[dict]:
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    cursor = collection.find({
+        "is_deleted": True,
+    }).sort("deleted_at", -1)
+
+    folders = await cursor.to_list(length=1000)
+
+    for folder in folders:
+        folder["id"] = folder.pop("_id")
+
+    return folders
+
+
+async def restore_folder(folder_id: str) -> dict | None:
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    folder = await collection.find_one({
+        "_id": folder_id,
+        "is_deleted": True,
+    })
+
+    if folder is None:
+        return None
+
+    deleted_at = folder.get("deleted_at")
+
+    if deleted_at is None:
+        return None
+
+    if deleted_at.tzinfo is None:
+        deleted_at = deleted_at.replace(tzinfo=timezone.utc)
+
+    now = datetime.now(timezone.utc)
+
+    if deleted_at < now - timedelta(days=14):
+        return None
+
+    parent_folder_id = folder.get("parent_folder_id")
+
+    if parent_folder_id is not None:
+        parent = await get_folder_by_id(parent_folder_id)
+        if parent is None:
+            return None
+
+    if await folder_name_exists(
+        folder["name"],
+        parent_folder_id,
+    ):
+        return None
+
+    result = await collection.update_one(
+        {
+            "_id": folder_id,
+            "is_deleted": True,
+            "deleted_at": folder["deleted_at"],
+        },
+        {
+            "$set": {
+                "is_deleted": False,
+                "updated_at": now,
+            },
+            "$unset": {
+                "deleted_at": "",
+            },
+        },
+    )
+
+    if result.matched_count == 0:
+        return None
+
+    return await get_folder_by_id(folder_id)
+
+
+async def permanently_delete_folder(folder_id: str) -> bool:
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    folder = await collection.find_one({
+        "_id": folder_id,
+        "is_deleted": True,
+    })
+
+    if folder is None:
+        return False
+
+    deleted_at = folder.get("deleted_at")
+
+    if deleted_at is None:
+        return False
+
+    if deleted_at.tzinfo is None:
+        deleted_at = deleted_at.replace(tzinfo=timezone.utc)
+
+    if deleted_at < datetime.now(timezone.utc) - timedelta(days=14):
+        return False
+
+    child_exists = await collection.find_one({
+        "parent_folder_id": folder_id,
+    })
+
+    document_exists = await get_database()["documents"].find_one({
+        "folder_id": folder_id,
+    })
+
+    if child_exists or document_exists:
+        return False
+
+    result = await collection.delete_one({
+        "_id": folder_id,
+        "is_deleted": True,
+        "deleted_at": folder["deleted_at"],
+    })
+
+    return result.deleted_count == 1

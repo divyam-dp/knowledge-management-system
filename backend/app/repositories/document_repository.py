@@ -65,8 +65,7 @@ async def document_name_exists(
 
 
 async def create_document(document_data: dict) -> dict:
-    """Insert document metadata into MongoDB."""
-
+    # Insert document metadata into MongoDB.
     db = get_database()
     collection = db[COLLECTION_NAME]
 
@@ -87,10 +86,16 @@ async def create_document(document_data: dict) -> dict:
         "id": document["_id"],
     }
 
+async def delete_document_metadata(document_id: str) -> bool:
+    # Remove document metadata from MongoDB.
+    collection = get_database()[COLLECTION_NAME]
+
+    result = await collection.delete_one({"_id": document_id})
+
+    return result.deleted_count == 1
 
 async def get_document_by_id(document_id: str) -> dict | None:
-    """Retrieve a document using its UUID."""
-
+    # Retrieve a document using its UUID.
     db = get_database()
     collection = db[COLLECTION_NAME]
 
@@ -543,3 +548,22 @@ async def move_document(
     updated_document["id"] = updated_document.pop("_id")
 
     return updated_document
+
+async def update_document_processing_result(
+    document_id: str,
+    processing_summary: dict,
+) -> bool:
+    collection = get_database()[COLLECTION_NAME]
+
+    result = await collection.update_one(
+        {"_id": document_id},
+        {
+            "$set": {
+                "processing_status": "completed",
+                "processing_summary": processing_summary,
+                "processing_summary_logged": False,
+            }
+        },
+    )
+
+    return result.matched_count == 1

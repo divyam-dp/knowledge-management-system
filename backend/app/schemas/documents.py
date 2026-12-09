@@ -18,6 +18,7 @@ class DocumentResponse(BaseModel):
     created_at: datetime
     created_by: str
     status: str
+    processing_status: str = "pending"
 
 class PaginationMetadata(BaseModel):
     page: int
@@ -47,3 +48,8 @@ class DocumentRenameRequest(BaseModel):
     
 class DocumentMoveRequest(BaseModel):
     folder_id: str | None = None
+
+class DocumentProcessingStatusResponse(BaseModel):
+    document_id: str
+    processing_status: str
+    chunk_count: int = Field(ge=0)

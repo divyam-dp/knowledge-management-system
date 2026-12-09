@@ -16,6 +16,7 @@ from fastapi import (
 from fastapi.responses import FileResponse
 
 from app.schemas.documents import (
+    DocumentProcessingStatusResponse,
     DocumentResponse,
     PaginatedDocumentResponse,
     DocumentRenameRequest,
@@ -31,6 +32,7 @@ from app.storage import local_storage
 
 from app.repositories.document_repository import (
     create_document,
+    delete_document_metadata,
     get_document_by_id,
     get_documents_by_name,
     get_documents_paginated,
@@ -46,6 +48,8 @@ from app.repositories.document_repository import (
 )
 
 from app.repositories.folder_repository import get_folder_by_id
+from app.repositories.processing_job_repository import create_processing_job
+from app.repositories.document_chunk_repository import get_document_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +66,8 @@ router = APIRouter(
 )
 async def upload_documents(file: UploadFile = File(...)):
     storage_result = None
+    saved_document = None
+    document_id = str(uuid4())
 
     try:
         original_filename = file.filename or ""
@@ -69,10 +75,10 @@ async def upload_documents(file: UploadFile = File(...)):
         # Validate filename and extension.
         extension = validate_extension(original_filename)
 
-        # Root folder for now. Folder selection will be integrated later.
+        # Root folder for now.
         folder_id = None
 
-        # Reject duplicate filenames before saving the physical file.
+        # Reject duplicate filenames.
         if await document_name_exists(original_filename, folder_id):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -82,14 +88,13 @@ async def upload_documents(file: UploadFile = File(...)):
         # Validate file signature.
         header = await file.read(8)
         validate_file_signatures(extension, header)
-
         await file.seek(0)
 
         # Save original file locally.
         storage_result = await local_storage.save_file(file, extension)
 
         document = {
-            "id": str(uuid4()),
+            "id": document_id,
             "name": original_filename,
             "description": None,
             "content_type": file.content_type or "application/octet-stream",
@@ -98,33 +103,72 @@ async def upload_documents(file: UploadFile = File(...)):
             "created_at": datetime.now(timezone.utc),
             "created_by": "EMP001",
             "status": "active",
+            "processing_status": "pending",
             "storage_filename": storage_result["storage_filename"],
             "storage_path": storage_result["storage_path"],
             "owner_id": "EMP001",
             "is_deleted": False,
         }
 
-        # Save document metadata in MongoDB.
+        # Step 1: Save document metadata.
         try:
             saved_document = await create_document(document)
-
+            logger.info(
+                "DOCUMENT UPLOAD | %s | ID: %s | METADATA SAVED SUCCESSFULLY",
+                original_filename,
+                document_id,
+            )
         except Exception:
-            # Remove the physical file if MongoDB insertion fails.
             try:
-                local_storage.delete_file(
-                    storage_result["storage_path"]
-                )
+                local_storage.delete_file(storage_result["storage_path"])
             except Exception:
                 logger.exception(
-                    "Failed to clean up uploaded file after MongoDB insertion failure."
+                    "Failed to clean up physical file after metadata insertion failure."
+                )
+            raise
+
+        # Step 2: Create a background processing job.
+        try:
+            await create_processing_job(document_id=document_id)
+            logger.info(
+            "PROCESSING JOB | CREATED SUCCESSFULLY | DOCUMENT: %s | ID: %s | STATUS: PENDING",
+            original_filename,
+            document_id,
+        )
+        except Exception as exc:
+            logger.exception(
+                "Failed to create processing job for document %s.",
+                document_id,
+            )
+
+            # Roll back document metadata.
+            try:
+                await delete_document_metadata(document_id)
+            except Exception:
+                logger.exception(
+                    "Failed to roll back document metadata for %s.",
+                    document_id,
                 )
 
-            raise
+            # Roll back physical file.
+            try:
+                local_storage.delete_file(storage_result["storage_path"])
+            except Exception:
+                logger.exception(
+                    "Failed to clean up physical file for document %s.",
+                    document_id,
+                )
+
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Document upload could not be queued for processing.",
+            ) from exc
 
         return saved_document
 
     finally:
         await file.close()
+
 
 
 # 2. LIST ACTIVE DOCUMENTS
@@ -226,6 +270,30 @@ async def get_deleted_document_details(document_id: str):
         )
 
     return document
+
+@router.get(
+    "/{document_id}/processing-status",
+    response_model=DocumentProcessingStatusResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_document_processing_status(document_id: str):
+    # Retrieve document metadata.
+    document = await get_document_by_id(document_id)
+
+    if document is None or document.get("is_deleted", False):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found",
+        )
+
+    # Retrieve stored chunks.
+    chunks = await get_document_chunks(document_id)
+
+    return {
+        "document_id": document_id,
+        "processing_status": document.get("processing_status", "pending"),
+        "chunk_count": len(chunks),
+    }
 
 # 6. DOWNLOAD ACTIVE DOCUMENT BY NAME
 @router.get(

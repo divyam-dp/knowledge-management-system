@@ -20,6 +20,9 @@ from app.repositories.folder_repository import (
     folder_has_documents,
     folder_has_child_folders,
     soft_delete_folder,
+    get_deleted_folders,
+    restore_folder,
+    permanently_delete_folder,
 )
 
 
@@ -72,6 +75,17 @@ async def create_new_folder(
 
     return await create_folder(folder)
 
+@router.get(
+    "/bin",
+    response_model=FolderListResponse,
+)
+async def list_deleted_folders():
+    folders = await get_deleted_folders()
+
+    return {
+        "items": folders,
+        "total": len(folders),
+    }
 
 @router.get(
     "/",
@@ -201,4 +215,37 @@ async def delete_folder(folder_id: str):
         "message": "Folder moved to bin successfully",
         "folder_id": deleted_folder["id"],
         "deleted_at": deleted_folder["deleted_at"],
+    }
+
+
+
+@router.post(
+    "/bin/{folder_id}/restore",
+    response_model=FolderResponse,
+)
+async def restore_deleted_folder(folder_id: str):
+    folder = await restore_folder(folder_id)
+
+    if folder is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Folder cannot be restored. Check retention, parent folder, or duplicate name.",
+        )
+
+    return folder
+
+
+@router.delete("/bin/{folder_id}/permanent")
+async def permanently_delete_folder_endpoint(folder_id: str):
+    deleted = await permanently_delete_folder(folder_id)
+
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Folder cannot be permanently deleted. Check its contents and retention period.",
+        )
+
+    return {
+        "message": "Folder permanently deleted",
+        "folder_id": folder_id,
     }
