@@ -6,7 +6,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.db.mongodb import get_database
 from app.schemas.users import UserCreateInternal, UserStatus
-from app.schemas.organisations import OrgRole, OrgStatus, MembershipStatus
+from app.schemas.organizations import OrgRole, OrgStatus, MembershipStatus
 
 
 USERS_COLLECTION = "users"
@@ -22,12 +22,7 @@ async def create_organization_with_owner(
     employee_id: str | None = None,
 ) -> dict:
     """
-    Create an organization and its initial Owner user.
-
-    Creates:
-    1. Organization
-    2. Owner user
-    3. Owner membership
+    Create an organization, its owner user, and owner membership.
     """
 
     db = get_database()
@@ -45,7 +40,7 @@ async def create_organization_with_owner(
     if not organization_name:
         raise ValueError("Organization name cannot be empty.")
 
-    # Validate and normalize user details.
+    # Validate owner details.
     user_data = UserCreateInternal(
         email=owner_email,
         full_name=owner_full_name,
@@ -89,8 +84,8 @@ async def create_organization_with_owner(
     client = db.client
 
     try:
-        async with await client.start_session() as session:
-            async with session.start_transaction():
+        async with client.start_session() as session:
+            async with await session.start_transaction():
 
                 await organizations.insert_one(
                     organization,
@@ -141,7 +136,7 @@ async def transfer_employee(
 ) -> dict:
     """Transfer an employee to another organization."""
 
-    from app.repositories.organisation_member_repository import (
+    from app.repositories.organizations_member_repository import (
         transfer_user_organization,
     )
 

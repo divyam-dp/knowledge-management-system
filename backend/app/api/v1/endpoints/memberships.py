@@ -2,12 +2,13 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app.schemas.organisations import OrgRole
-from app.repositories.organisation_member_repository import (
+from app.schemas.organizations import OrgRole
+from app.repositories.organizations_member_repository import (
     get_memberships_by_organization,
+    get_active_membership_by_user,
     update_membership_role,
 )
-from app.services.organisation_service import transfer_employee
+from app.services.organizations_service import transfer_employee
 
 
 router = APIRouter(
@@ -29,7 +30,9 @@ class EmployeeTransferRequest(BaseModel):
 @router.get("/")
 async def list_organization_members(organization_id: str):
     try:
-        return await get_memberships_by_organization(organization_id)
+        return await get_memberships_by_organization(
+            organization_id=organization_id
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -72,14 +75,23 @@ async def transfer_member(
     request: EmployeeTransferRequest,
 ):
     try:
-        result = await transfer_employee(
+        current_membership = await get_active_membership_by_user(user_id)
+
+        if (
+            not current_membership
+            or current_membership.get("organization_id") != organization_id
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail="Active membership not found in this organization.",
+            )
+
+        return await transfer_employee(
             user_id=user_id,
             new_organization_id=request.new_organization_id,
             new_role=request.new_role,
             employee_id=request.employee_id,
         )
-
-        return result
 
     except ValueError as exc:
         raise HTTPException(

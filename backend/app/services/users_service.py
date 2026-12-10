@@ -1,0 +1,125 @@
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from argon2 import PasswordHasher
+from pymongo.errors import DuplicateKeyError
+
+from app.db.mongodb import get_database
+from app.schemas.organizations import OrgRole, MembershipStatus, OrgStatus
+from app.schemas.users import UserRegistrationRequest, UserStatus
+
+
+password_hasher = PasswordHasher()
+
+USERS_COLLECTION = "users"
+ORGANIZATIONS_COLLECTION = "organizations"
+MEMBERS_COLLECTION = "organization_members"
+
+
+async def register_user(user_data: UserRegistrationRequest) -> dict:
+    db = get_database()
+
+    users_collection = db[USERS_COLLECTION]
+    organizations_collection = db[ORGANIZATIONS_COLLECTION]
+    memberships_collection = db[MEMBERS_COLLECTION]
+
+    organization_name = user_data.parent_organization_name.strip()
+
+    # Find the organization by name, ignoring letter case.
+    organization = await organizations_collection.find_one(
+        {
+            "name": {
+                "$regex": f"^{__import__('re').escape(organization_name)}$",
+                "$options": "i",
+            },
+            "status": OrgStatus.ACTIVE.value,
+        }
+    )
+
+    if organization is None:
+        raise ValueError(
+            "Organization not found or inactive. Please check the organization name."
+        )
+
+    organization_id = organization["_id"]
+
+    user_id = str(uuid4())
+    membership_id = str(uuid4())
+    now = datetime.now(timezone.utc)
+
+    hashed_password = password_hasher.hash(user_data.password)
+
+    user = {
+        "_id": user_id,
+        "email": user_data.email,
+        "full_name": user_data.full_name,
+        "password_hash": hashed_password,
+        "parent_organization_id": organization_id,
+        "status": UserStatus.ACTIVE.value,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    membership = {
+        "_id": membership_id,
+        "user_id": user_id,
+        "organization_id": organization_id,
+        "employee_id": user_data.employee_id,
+        "role": OrgRole.MEMBER.value,
+        "status": MembershipStatus.ACTIVE.value,
+        "joined_at": now,
+        "left_at": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    try:
+        async with db.client.start_session() as session:
+            async with await session.start_transaction():
+
+                await users_collection.insert_one(user, session=session)
+
+                await memberships_collection.insert_one(
+                    membership,
+                    session=session,
+                )
+
+    except DuplicateKeyError as exc:
+        details = exc.details or {}
+        key_pattern = details.get("keyPattern", {})
+        key_value = details.get("keyValue", {})
+
+        if "email" in key_pattern or "email" in key_value:
+            raise ValueError("Email already registered.") from exc
+
+        if "employee_id" in key_pattern or "employee_id" in key_value:
+            raise ValueError(
+                "Employee ID already exists in this organization."
+            ) from exc
+
+        raise ValueError(
+            "Duplicate user or membership record."
+        ) from exc
+
+    return {
+        "user": {
+            "id": user_id,
+            "email": user["email"],
+            "full_name": user["full_name"],
+            "parent_organization_id": organization_id,
+            "status": user["status"],
+            "created_at": now,
+            "updated_at": now,
+        },
+        "membership": {
+            "id": membership_id,
+            "user_id": user_id,
+            "organization_id": organization_id,
+            "employee_id": user_data.employee_id,
+            "role": membership["role"],
+            "status": membership["status"],
+            "created_at": now,
+            "updated_at": now,
+        },
+    }

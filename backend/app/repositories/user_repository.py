@@ -1,5 +1,7 @@
+
 from datetime import datetime, timezone
 from uuid import uuid4
+
 from pymongo import ASCENDING
 
 from app.db.mongodb import get_database
@@ -10,7 +12,8 @@ COLLECTION_NAME = "users"
 
 
 async def initialize_user_indexes() -> None:
-    # Initialize indexes for user records.
+    """Initialize indexes for user records."""
+
     collection = get_database()[COLLECTION_NAME]
 
     # Each email must belong to exactly one user.
@@ -26,9 +29,10 @@ async def initialize_user_indexes() -> None:
         name="user_parent_organization",
     )
 
+
 async def create_user(user_data: UserCreateInternal) -> dict:
-    # Create a user with a precomputed password hash.
-    # Password hashing is handled by the authentication service.
+    """Create a user with a precomputed password hash."""
+
     collection = get_database()[COLLECTION_NAME]
 
     now = datetime.now(timezone.utc)
@@ -51,8 +55,10 @@ async def create_user(user_data: UserCreateInternal) -> dict:
 
     return result
 
+
 async def get_user_by_id(user_id: str) -> dict | None:
-    # Retrieve a user by ID.
+    """Retrieve a user by ID."""
+
     collection = get_database()[COLLECTION_NAME]
 
     user = await collection.find_one({"_id": user_id})
@@ -64,15 +70,17 @@ async def get_user_by_id(user_id: str) -> dict | None:
 
     return user
 
+
 async def get_user_by_email(email: str) -> dict | None:
-    # Retrieve a user by normalized email.
+    """Retrieve a user by normalized email."""
+
     collection = get_database()[COLLECTION_NAME]
 
     normalized_email = email.strip().lower()
 
-    user = await collection.find_one({
-        "email": normalized_email,
-    })
+    user = await collection.find_one(
+        {"email": normalized_email}
+    )
 
     if user is None:
         return None
@@ -81,11 +89,13 @@ async def get_user_by_email(email: str) -> dict | None:
 
     return user
 
+
 async def update_user_status(
     user_id: str,
     status: UserStatus,
 ) -> dict | None:
-    # Update a user's account status.
+    """Update a user's account status."""
+
     collection = get_database()[COLLECTION_NAME]
 
     result = await collection.update_one(

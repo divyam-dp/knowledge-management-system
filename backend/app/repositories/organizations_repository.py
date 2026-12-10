@@ -3,7 +3,7 @@ from uuid import uuid4
 from pymongo import ASCENDING
 
 from app.db.mongodb import get_database
-from app.schemas.organisations import OrgStatus
+from app.schemas.organizations import OrgStatus
 
 COLLECTION_NAME = "organizations"
 
@@ -27,7 +27,7 @@ async def create_organization(
 ) -> dict:
     # Create an organization record.
     # The caller must ensure the owner user exists.
-    # Organization creation and owner membership creation
+    # organization creation and owner membership creation
     # must eventually be coordinated by a service layer.
 
     collection = get_database()[COLLECTION_NAME]
@@ -44,7 +44,7 @@ async def create_organization(
     }
 
     if not organization["name"]:
-        raise ValueError("Organization name cannot be empty")
+        raise ValueError("organization name cannot be empty")
 
     await collection.insert_one(organization)
 

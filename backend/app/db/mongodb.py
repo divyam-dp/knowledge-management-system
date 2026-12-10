@@ -1,13 +1,10 @@
-
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.core.config import settings
 
-
 client: AsyncMongoClient | None = None
 database: AsyncDatabase | None = None
-
 
 async def connect_to_mongodb() -> None:
     global client, database
@@ -25,7 +22,7 @@ async def connect_to_mongodb() -> None:
         # 1. Verify MongoDB Atlas connection.
         await client.admin.command("ping")
 
-        # 2. Select the application database.
+        # 2. Select application database.
         database = client[settings.MONGODB_DATABASE]
 
         print("MongoDB Atlas connection established successfully.")
@@ -55,7 +52,7 @@ async def connect_to_mongodb() -> None:
         print("MongoDB user indexes initialized successfully.")
 
         # 6. Initialize organization indexes.
-        from app.repositories.organisation_repository import (
+        from app.repositories.organizations_repository import (
             initialize_organization_indexes,
         )
 
@@ -63,7 +60,7 @@ async def connect_to_mongodb() -> None:
         print("MongoDB organization indexes initialized successfully.")
 
         # 7. Initialize organization membership indexes.
-        from app.repositories.organisation_member_repository import (
+        from app.repositories.organizations_member_repository import (
             initialize_organization_member_indexes,
         )
 
@@ -79,7 +76,6 @@ async def connect_to_mongodb() -> None:
         database = None
         raise
 
-
 async def close_mongodb_connection() -> None:
     global client, database
 
@@ -90,7 +86,6 @@ async def close_mongodb_connection() -> None:
     database = None
 
     print("MongoDB connection closed.")
-
 
 def get_database() -> AsyncDatabase:
     if database is None:

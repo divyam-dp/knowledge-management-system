@@ -1,0 +1,97 @@
+from pymongo import AsyncMongoClient
+from pymongo.asynchronous.database import AsyncDatabase
+
+from app.core.config import settings
+
+client: AsyncMongoClient | None = None
+database: AsyncDatabase | None = None
+
+async def connect_to_mongodb() -> None:
+    global client, database
+
+    if client is not None:
+        return
+
+    client = AsyncMongoClient(
+        settings.MONGODB_URI,
+        serverSelectionTimeoutMS=10000,
+        connectTimeoutMS=10000,
+    )
+
+    try:
+        # 1. Verify MongoDB Atlas connection.
+        await client.admin.command("ping")
+
+        # 2. Select application database.
+        database = client[settings.MONGODB_DATABASE]
+
+        print("MongoDB Atlas connection established successfully.")
+
+        # 3. Initialize document indexes.
+        from app.repositories.document_repository import (
+            initialize_document_indexes,
+        )
+
+        await initialize_document_indexes()
+        print("MongoDB document indexes initialized successfully.")
+
+        # 4. Initialize processing job indexes.
+        from app.repositories.processing_job_repository import (
+            initialize_processing_job_indexes,
+        )
+
+        await initialize_processing_job_indexes()
+        print("MongoDB processing job indexes initialized successfully.")
+
+        # 5. Initialize user indexes.
+        from app.repositories.user_repository import (
+            initialize_user_indexes,
+        )
+
+        await initialize_user_indexes()
+        print("MongoDB user indexes initialized successfully.")
+
+        # 6. Initialize organization indexes.
+        from app.repositories.organizations_repository import (
+            initialize_organization_indexes,
+        )
+
+        await initialize_organization_indexes()
+        print("MongoDB organization indexes initialized successfully.")
+
+        # 7. Initialize organization membership indexes.
+        from app.repositories.organizations_member_repository import (
+            initialize_organization_member_indexes,
+        )
+
+        await initialize_organization_member_indexes()
+        print(
+            "MongoDB organization membership indexes "
+            "initialized successfully."
+        )
+
+    except Exception:
+        await client.close()
+        client = None
+        database = None
+        raise
+
+async def close_mongodb_connection() -> None:
+    global client, database
+
+    if client is not None:
+        await client.close()
+
+    client = None
+    database = None
+
+    print("MongoDB connection closed.")
+
+def get_database() -> AsyncDatabase:
+    if database is None:
+        raise RuntimeError(
+            "MongoDB is not connected. "
+            "Initialize the database during application startup."
+        )
+
+    return database

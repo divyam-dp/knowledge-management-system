@@ -3,19 +3,19 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.db.mongodb import get_database
-from app.schemas.organisations import OrgStatus
-from app.services.organisation_service import (
+from app.schemas.organizations import OrgStatus
+from app.services.organizations_service import (
     create_organization_with_owner,
 )
 
 
 router = APIRouter(
     prefix="/organizations",
-    tags=["Organizations"],
+    tags=["organizations"],
 )
 
 
-class OrganizationCreateRequest(BaseModel):
+class organizationCreateRequest(BaseModel):
     organization_name: str = Field(min_length=2, max_length=150)
     owner_email: str
     owner_full_name: str = Field(min_length=2, max_length=150)
@@ -24,7 +24,7 @@ class OrganizationCreateRequest(BaseModel):
 
 
 @router.post("/", status_code=201)
-async def create_organization(request: OrganizationCreateRequest):
+async def create_organization(request: organizationCreateRequest):
     try:
         return await create_organization_with_owner(
             organization_name=request.organization_name,
@@ -71,7 +71,7 @@ async def get_organization(organization_id: str):
     if not organization:
         raise HTTPException(
             status_code=404,
-            detail="Organization not found.",
+            detail="organization not found.",
         )
 
     return {

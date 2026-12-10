@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -6,17 +5,14 @@ from pymongo import ASCENDING
 from pymongo.errors import DuplicateKeyError
 
 from app.db.mongodb import get_database
-from app.schemas.organisations import OrgRole, MembershipStatus
-
+from app.schemas.organizations import OrgRole, MembershipStatus
 
 COLLECTION_NAME = "organization_members"
 USERS_COLLECTION = "users"
-ORGANIZATIONS_COLLECTION = "organizations"
-
+organizations_COLLECTION = "organizations"
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
-
 
 def _serialize_membership(membership: dict | None) -> dict | None:
     if membership is None:
@@ -26,49 +22,48 @@ def _serialize_membership(membership: dict | None) -> dict | None:
     result["id"] = str(result.pop("_id"))
     return result
 
-
 async def initialize_organization_member_indexes():
-    """
-    Initialize indexes for organization memberships.
-
-    A user can have only one active organization membership.
-    A user can have only one membership record per organization.
-    """
+    """Initialize organization membership indexes."""
 
     collection = get_database()[COLLECTION_NAME]
 
     await collection.create_index(
         [("user_id", ASCENDING)],
         unique=True,
-        partialFilterExpression={"status": MembershipStatus.ACTIVE.value},
+        partialFilterExpression={
+            "status": MembershipStatus.ACTIVE.value
+        },
         name="unique_active_user_membership",
     )
 
     await collection.create_index(
-        [
-            ("organization_id", ASCENDING),
-            ("user_id", ASCENDING),
-        ],
+        [("organization_id", ASCENDING), ("user_id", ASCENDING)],
         unique=True,
         name="unique_organization_user_membership",
     )
 
     await collection.create_index(
-        [
-            ("organization_id", ASCENDING),
-            ("status", ASCENDING),
-        ],
+        [("organization_id", ASCENDING), ("status", ASCENDING)],
         name="organization_membership_status",
     )
 
     await collection.create_index(
-        [
-            ("user_id", ASCENDING),
-            ("joined_at", ASCENDING),
-        ],
+        [("user_id", ASCENDING), ("joined_at", ASCENDING)],
         name="user_membership_history",
     )
-
+    # Employee IDs must be unique within an organization.
+    # Ignore records where employee_id is not provided.
+    await collection.create_index(
+        [
+            ("organization_id", ASCENDING),
+            ("employee_id", ASCENDING),
+        ],
+        unique=True,
+        partialFilterExpression={
+            "employee_id": {"$type": "string"}
+        },
+        name="unique_organization_employee_id",
+    )
 
 async def create_membership(
     user_id: str,
@@ -85,7 +80,7 @@ async def create_membership(
     db = get_database()
 
     users = db[USERS_COLLECTION]
-    organizations = db[ORGANIZATIONS_COLLECTION]
+    organizations = db[organizations_COLLECTION]
     memberships = db[COLLECTION_NAME]
 
     user = await users.find_one({"_id": user_id})
@@ -98,7 +93,7 @@ async def create_membership(
     )
 
     if not organization:
-        raise ValueError("Organization does not exist.")
+        raise ValueError("organization does not exist.")
 
     if organization.get("status") != "active":
         raise ValueError("Cannot create membership in an inactive organization.")
@@ -170,7 +165,6 @@ async def create_membership(
 
     return _serialize_membership(membership)
 
-
 async def get_membership(
     organization_id: str,
     user_id: str,
@@ -187,7 +181,6 @@ async def get_membership(
     )
 
     return _serialize_membership(membership)
-
 
 async def get_active_membership_by_user(user_id: str) -> dict | None:
     """Retrieve the user's current active organization membership."""
@@ -226,7 +219,6 @@ async def get_memberships_by_organization(
         for membership in memberships
     ]
 
-
 async def get_user_membership_history(user_id: str) -> list[dict]:
     """Retrieve all current and historical memberships for a user."""
 
@@ -243,7 +235,6 @@ async def get_user_membership_history(user_id: str) -> list[dict]:
         for membership in memberships
     ]
 
-
 async def update_membership_role(
     organization_id: str,
     user_id: str,
@@ -258,7 +249,7 @@ async def update_membership_role(
     db = get_database()
 
     memberships = db[COLLECTION_NAME]
-    organizations = db[ORGANIZATIONS_COLLECTION]
+    organizations = db[organizations_COLLECTION]
 
     if new_role == OrgRole.OWNER:
         raise ValueError(
@@ -270,7 +261,7 @@ async def update_membership_role(
     )
 
     if not organization:
-        raise ValueError("Organization does not exist.")
+        raise ValueError("organization does not exist.")
 
     if organization.get("owner_user_id") == user_id:
         raise ValueError("The organization owner cannot be demoted.")
@@ -293,7 +284,6 @@ async def update_membership_role(
 
     return _serialize_membership(membership)
 
-
 async def remove_membership(
     organization_id: str,
     user_id: str,
@@ -307,7 +297,7 @@ async def remove_membership(
 
     db = get_database()
 
-    organizations = db[ORGANIZATIONS_COLLECTION]
+    organizations = db[organizations_COLLECTION]
     memberships = db[COLLECTION_NAME]
 
     organization = await organizations.find_one(
@@ -315,7 +305,7 @@ async def remove_membership(
     )
 
     if not organization:
-        raise ValueError("Organization does not exist.")
+        raise ValueError("organization does not exist.")
 
     if organization.get("owner_user_id") == user_id:
         raise ValueError("The organization owner cannot be removed.")
@@ -336,7 +326,6 @@ async def remove_membership(
         "Use the organization transfer or employee deactivation service."
     )
 
-
 async def transfer_user_organization(
     user_id: str,
     new_organization_id: str,
@@ -356,19 +345,19 @@ async def transfer_user_organization(
 
     if new_role == OrgRole.OWNER:
         raise ValueError(
-            "Organization ownership cannot be assigned through employee transfer."
+            "organization ownership cannot be assigned through employee transfer."
         )
 
     db = get_database()
 
     users = db[USERS_COLLECTION]
-    organizations = db[ORGANIZATIONS_COLLECTION]
+    organizations = db[organizations_COLLECTION]
     memberships = db[COLLECTION_NAME]
 
     client = db.client
 
     async with await client.start_session() as session:
-        async with session.start_transaction():
+        async with await session.start_transaction():
 
             # 1. Validate user.
             user = await users.find_one(
@@ -447,7 +436,7 @@ async def transfer_user_organization(
 
             if is_designated_owner or has_owner_role:
                 raise ValueError(
-                    "Organization owners cannot be transferred through this workflow. "
+                    "organization owners cannot be transferred through this workflow. "
                     "Transfer ownership first."
                 )
 

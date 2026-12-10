@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints.health import router as health_router
 from app.api.v1.endpoints.documents import router as document_router
 from app.api.v1.endpoints.folders import router as folder_router
-from app.api.v1.endpoints.organisations import router as organization_router
+from app.api.v1.endpoints.organizations import router as organization_router
 from app.api.v1.endpoints.users import router as user_router
 from app.api.v1.endpoints.memberships import router as membership_router
 
