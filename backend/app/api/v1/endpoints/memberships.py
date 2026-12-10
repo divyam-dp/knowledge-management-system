@@ -1,19 +1,33 @@
-
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.core.permissions import (
+    require_current_organization,
+    require_roles,
+)
 from app.schemas.organizations import OrgRole
+
 from app.repositories.organizations_member_repository import (
     get_memberships_by_organization,
     get_active_membership_by_user,
     update_membership_role,
 )
+
 from app.services.organizations_service import transfer_employee
 
 
 router = APIRouter(
     prefix="/organizations/{organization_id}/members",
     tags=["Organization Memberships"],
+    dependencies=[
+        Depends(require_current_organization),
+        Depends(
+            require_roles(
+                OrgRole.OWNER,
+                OrgRole.ADMIN,
+            )
+        ),
+    ],
 )
 
 
@@ -28,11 +42,14 @@ class EmployeeTransferRequest(BaseModel):
 
 
 @router.get("/")
-async def list_organization_members(organization_id: str):
+async def list_organization_members(
+    organization_id: str,
+):
     try:
         return await get_memberships_by_organization(
-            organization_id=organization_id
+            organization_id=organization_id,
         )
+
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -75,7 +92,9 @@ async def transfer_member(
     request: EmployeeTransferRequest,
 ):
     try:
-        current_membership = await get_active_membership_by_user(user_id)
+        current_membership = await get_active_membership_by_user(
+            user_id
+        )
 
         if (
             not current_membership
