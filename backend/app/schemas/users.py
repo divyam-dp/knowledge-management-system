@@ -35,7 +35,6 @@ class UserBase(BaseModel):
 class UserCreateInternal(UserBase):
     ## Internal user creation model.
     ## Accepts an already-generated password hash.
-
     password_hash: str = Field(min_length=1)
     parent_organization_name: str = Field(min_length=1, max_length=255)
 
@@ -51,14 +50,11 @@ class UserRegistrationRequest(UserBase):
         if not value:
             raise ValueError("organization name cannot be empty")
         return value
-    
-class UserRecord(UserBase):
-    #Internal representation of a user stored in MongoDB.
-    ## Never return this model directly from an API.
 
+class UserRecord(UserBase):
     id: str
     password_hash: str
-    parent_organization_name: str
+    parent_organization_id: str
     status: UserStatus = UserStatus.ACTIVE
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
@@ -69,10 +65,10 @@ class UserRecord(UserBase):
 
 
 class UserResponse(UserBase):
-    # Public user response. Deliberately excludes password_hash.
     model_config = ConfigDict(from_attributes=True)
+
     id: str
-    parent_organization_name: str
+    parent_organization_id: str
     status: UserStatus
     created_at: datetime
     updated_at: datetime
