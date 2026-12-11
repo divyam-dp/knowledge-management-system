@@ -12,6 +12,9 @@ from app.schemas.users import (
     UserStatus,
 )
 from app.core.security import hash_password
+from app.services.domain_membership_service import (
+    auto_assign_membership_by_verified_domain,
+)
 
 USERS_COLLECTION = "users"
 ORGANIZATIONS_COLLECTION = "organizations"
@@ -48,16 +51,47 @@ async def signup_user(user_data: UserSignupRequest) -> dict:
     except DuplicateKeyError as exc:
         raise ValueError("Email already registered.") from exc
 
-    return {
-        "user": {
-            "id": user_id,
-            "email": user["email"],
-            "full_name": user["full_name"],
-            "parent_organization_id": None,
-            "status": user["status"],
-            "created_at": now,
-            "updated_at": now,
+    auto_assignment = await auto_assign_membership_by_verified_domain(user)
+
+    response_user = {
+        "id": user_id,
+        "email": user["email"],
+        "full_name": user["full_name"],
+        "parent_organization_id": None,
+        "status": user["status"],
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    if auto_assignment is not None:
+        assigned_user = auto_assignment["user"]
+        assigned_membership = auto_assignment["membership"]
+
+        response_user["parent_organization_id"] = assigned_user.get(
+            "parent_organization_id"
+        )
+        response_user["updated_at"] = assigned_user.get(
+            "updated_at",
+            response_user["updated_at"],
+        )
+
+        return {
+            "user": response_user,
+            "membership": {
+                "id": str(assigned_membership["_id"]),
+                "user_id": user_id,
+                "organization_id": assigned_membership["organization_id"],
+                "employee_id": assigned_membership.get("employee_id"),
+                "role": assigned_membership["role"],
+                "status": assigned_membership["status"],
+                "joined_at": assigned_membership.get("joined_at"),
+                "created_at": assigned_membership.get("created_at"),
+                "updated_at": assigned_membership.get("updated_at"),
+            },
         }
+
+    return {
+        "user": response_user
     }
 
 async def register_user(user_data: UserRegistrationRequest) -> dict:

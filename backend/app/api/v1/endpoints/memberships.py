@@ -8,6 +8,7 @@ from app.core.permissions import (
 from app.schemas.organizations import OrgRole, MembershipStatus
 
 from app.repositories.organizations_member_repository import (
+    deactivate_membership,
     get_memberships_by_organization,
     get_active_membership_by_user,
     update_membership_role,
@@ -108,6 +109,39 @@ async def transfer_member(
             new_role=request.new_role,
             employee_id=request.employee_id,
         )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+
+@router.delete("/{user_id}")
+async def revoke_member_access(
+    organization_id: str,
+    user_id: str,
+    current_user: dict = Depends(
+        require_roles(OrgRole.OWNER, OrgRole.ADMIN)
+    ),
+):
+    try:
+        membership = await deactivate_membership(
+            organization_id=organization_id,
+            user_id=user_id,
+            acting_user_id=current_user["id"],
+        )
+
+        if not membership:
+            raise HTTPException(
+                status_code=404,
+                detail="Active membership not found.",
+            )
+
+        return {
+            "message": "Member access revoked.",
+            "membership": membership,
+        }
 
     except ValueError as exc:
         raise HTTPException(

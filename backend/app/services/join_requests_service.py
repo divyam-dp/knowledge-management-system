@@ -11,6 +11,7 @@ from app.repositories.organizations_member_repository import (
     create_membership,
     get_active_membership_by_user,
     get_membership,
+    reactivate_membership,
 )
 from app.schemas.organizations import (
     JoinRequestStatus,
@@ -156,11 +157,25 @@ async def review_join_request(
     )
 
     try:
-        membership = await create_membership(
-            user_id=requester_id,
+        existing_membership = await get_membership(
             organization_id=organization_id,
-            role=OrgRole.MEMBER,
+            user_id=requester_id,
         )
+
+        if existing_membership is not None:
+            # Explicit admin approval may restore a previously revoked
+            # membership; automatic login/domain matching never does.
+            membership = await reactivate_membership(
+                user_id=requester_id,
+                organization_id=organization_id,
+                role=OrgRole.MEMBER,
+            )
+        else:
+            membership = await create_membership(
+                user_id=requester_id,
+                organization_id=organization_id,
+                role=OrgRole.MEMBER,
+            )
     except Exception:
         if previous_parent_organization_id is None:
             await users.update_one(

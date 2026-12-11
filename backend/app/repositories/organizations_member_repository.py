@@ -165,6 +165,106 @@ async def create_membership(
 
     return _serialize_membership(membership)
 
+async def reactivate_membership(
+    user_id: str,
+    organization_id: str,
+    role: OrgRole,
+    employee_id: str | None = None,
+) -> dict:
+    """Reactivate an existing historical membership after explicit approval."""
+
+    db = get_database()
+
+    users = db[USERS_COLLECTION]
+    organizations = db[organizations_COLLECTION]
+    memberships = db[COLLECTION_NAME]
+
+    user = await users.find_one({"_id": user_id})
+
+    if not user:
+        raise ValueError("User does not exist.")
+
+    organization = await organizations.find_one(
+        {"_id": organization_id}
+    )
+
+    if not organization:
+        raise ValueError("organization does not exist.")
+
+    if organization.get("status") != "active":
+        raise ValueError("Cannot reactivate membership in an inactive organization.")
+
+    if user.get("parent_organization_id") != organization_id:
+        raise ValueError(
+            "Membership organization must match the user's parent organization."
+        )
+
+    owner_user_id = organization.get("owner_user_id")
+
+    if role == OrgRole.OWNER:
+        if owner_user_id != user_id:
+            raise ValueError(
+                "Only the designated organization owner can have the Owner role."
+            )
+
+    elif owner_user_id == user_id:
+        raise ValueError(
+            "The designated organization owner must have the Owner role."
+        )
+
+    existing_active = await memberships.find_one(
+        {
+            "user_id": user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    if existing_active:
+        raise ValueError(
+            "User already has an active organization membership."
+        )
+
+    existing_membership = await memberships.find_one(
+        {
+            "organization_id": organization_id,
+            "user_id": user_id,
+        }
+    )
+
+    if existing_membership is None:
+        raise ValueError("Historical membership not found.")
+
+    now = _utc_now()
+
+    membership = await memberships.find_one_and_update(
+        {
+            "_id": existing_membership["_id"],
+            "organization_id": organization_id,
+            "user_id": user_id,
+            "status": {"$ne": MembershipStatus.ACTIVE.value},
+        },
+        {
+            "$set": {
+                "employee_id": (
+                    employee_id
+                    if employee_id is not None
+                    else existing_membership.get("employee_id")
+                ),
+                "role": role.value,
+                "status": MembershipStatus.ACTIVE.value,
+                "joined_at": now,
+                "left_at": None,
+                "updated_at": now,
+            }
+        },
+        return_document=True,
+    )
+
+    if membership is None:
+        raise ValueError("Membership could not be reactivated.")
+
+    return _serialize_membership(membership)
+
 async def get_membership(
     organization_id: str,
     user_id: str,
@@ -335,6 +435,100 @@ async def update_membership_role(
     )
 
     return _serialize_membership(membership)
+
+async def deactivate_membership(
+    organization_id: str,
+    user_id: str,
+    acting_user_id: str,
+) -> dict | None:
+    """Deactivate an active membership and clear the user's org assignment."""
+
+    db = get_database()
+
+    organizations = db[organizations_COLLECTION]
+    memberships = db[COLLECTION_NAME]
+    users = db[USERS_COLLECTION]
+
+    organization = await organizations.find_one(
+        {"_id": organization_id}
+    )
+
+    if not organization:
+        raise ValueError("organization does not exist.")
+
+    if organization.get("owner_user_id") == user_id:
+        raise ValueError("The organization owner cannot be removed.")
+
+    if acting_user_id == user_id:
+        raise ValueError("You cannot revoke your own membership.")
+
+    membership = await memberships.find_one(
+        {
+            "organization_id": organization_id,
+            "user_id": user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    if not membership:
+        return None
+
+    acting_membership = await memberships.find_one(
+        {
+            "organization_id": organization_id,
+            "user_id": acting_user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    if not acting_membership:
+        raise ValueError("Active acting membership not found.")
+
+    acting_role = acting_membership.get("role")
+    target_role = membership.get("role")
+
+    if acting_role not in {OrgRole.OWNER.value, OrgRole.ADMIN.value}:
+        raise ValueError("You are not authorized to revoke member access.")
+
+    if acting_role == OrgRole.ADMIN.value and target_role == OrgRole.ADMIN.value:
+        raise ValueError("Admins cannot revoke another Admin's access.")
+
+    now = _utc_now()
+
+    updated_membership = await memberships.find_one_and_update(
+        {
+            "_id": membership["_id"],
+            "organization_id": organization_id,
+            "user_id": user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        },
+        {
+            "$set": {
+                "status": MembershipStatus.REMOVED.value,
+                "left_at": now,
+                "updated_at": now,
+            }
+        },
+        return_document=True,
+    )
+
+    if updated_membership is None:
+        return None
+
+    await users.update_one(
+        {
+            "_id": user_id,
+            "parent_organization_id": organization_id,
+        },
+        {
+            "$set": {
+                "parent_organization_id": None,
+                "updated_at": now,
+            }
+        },
+    )
+
+    return _serialize_membership(updated_membership)
 
 async def remove_membership(
     organization_id: str,

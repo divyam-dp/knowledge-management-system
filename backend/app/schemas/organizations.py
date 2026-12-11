@@ -28,6 +28,20 @@ class OrgBase(BaseModel):
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
+def normalize_email_domain(value: str | None) -> str | None:
+    if value is None:
+        return None
+
+    domain = value.strip().lower()
+
+    if not domain:
+        return None
+
+    if "@" in domain:
+        domain = domain.rsplit("@", 1)[-1].strip().lower()
+
+    return domain or None
+
 class OrgRecord(BaseModel):
     id: str
     name: str
