@@ -239,15 +239,11 @@ async def update_membership_role(
     organization_id: str,
     user_id: str,
     new_role: OrgRole,
+    acting_user_id: str,
 ) -> dict | None:
-    """
-    Update an active membership's role.
-
-    Ownership cannot be assigned or changed through this function.
-    """
-
+    # Update an active membership's role with hierarchy enforcement.
+    # Organization ownership cannot be changed through this function.
     db = get_database()
-
     memberships = db[COLLECTION_NAME]
     organizations = db[organizations_COLLECTION]
 
@@ -256,22 +252,78 @@ async def update_membership_role(
             "Ownership cannot be assigned through membership role updates."
         )
 
+    if acting_user_id == user_id:
+        raise ValueError("You cannot change your own role.")
+
     organization = await organizations.find_one(
         {"_id": organization_id}
     )
 
     if not organization:
-        raise ValueError("organization does not exist.")
+        raise ValueError("Organization does not exist.")
+
+    # Verify the acting user's active membership and actual role.
+    acting_membership = await memberships.find_one(
+        {
+            "organization_id": organization_id,
+            "user_id": acting_user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    if not acting_membership:
+        raise ValueError("Active acting membership not found.")
+
+    acting_role = acting_membership.get("role")
+
+    if acting_role not in {
+        OrgRole.OWNER.value,
+        OrgRole.ADMIN.value,
+    }:
+        raise ValueError("You are not authorized to change member roles.")
+
+    # Retrieve the target's active membership.
+    target_membership = await memberships.find_one(
+        {
+            "organization_id": organization_id,
+            "user_id": user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    if not target_membership:
+        return None
 
     if organization.get("owner_user_id") == user_id:
         raise ValueError("The organization owner cannot be demoted.")
 
+    target_role = target_membership.get("role")
+
+    if acting_role == OrgRole.ADMIN.value:
+        if target_role == OrgRole.ADMIN.value:
+            raise ValueError("Admins cannot modify another Admin's role.")
+
+        if new_role == OrgRole.ADMIN:
+            raise ValueError("Admins cannot assign the Admin role.")
+
+        allowed_target_roles = [
+            OrgRole.MEMBER.value,
+            OrgRole.VIEWER.value,
+        ]
+    else:
+        allowed_target_roles = [
+            OrgRole.MEMBER.value,
+            OrgRole.VIEWER.value,
+            OrgRole.ADMIN.value,
+        ]
+
+    # Recheck the target role during the update to prevent race conditions.
     membership = await memberships.find_one_and_update(
         {
             "organization_id": organization_id,
             "user_id": user_id,
             "status": MembershipStatus.ACTIVE.value,
-            "role": {"$ne": OrgRole.OWNER.value},
+            "role": {"$in": allowed_target_roles},
         },
         {
             "$set": {
@@ -357,7 +409,7 @@ async def transfer_user_organization(
     client = db.client
 
     async with await client.start_session() as session:
-        async with await session.start_transaction():
+        async with session.start_transaction():
 
             # 1. Validate user.
             user = await users.find_one(

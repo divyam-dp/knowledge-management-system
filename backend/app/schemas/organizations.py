@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from enum import Enum
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 class OrgStatus(str, Enum):
     ACTIVE = "active"
@@ -17,6 +17,11 @@ class MembershipStatus(str, Enum):
     ACTIVE = "active"
     INACTIVE = "inactive"
     REMOVED = "removed"
+
+class JoinRequestStatus(str, Enum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
 
 class OrgBase(BaseModel):
     name: str = Field(min_length=1, max_length=150)
@@ -67,3 +72,20 @@ class OrgMembershipResponse(BaseModel):
     status: MembershipStatus
     created_at: datetime
     updated_at: datetime
+
+class JoinRequestCreateRequest(BaseModel):
+    message: str | None = Field(default=None, max_length=500)
+
+class JoinRequestDecisionRequest(BaseModel):
+    status: JoinRequestStatus
+
+    @field_validator("status")
+    @classmethod
+    def validate_decision(
+        cls,
+        value: JoinRequestStatus,
+    ) -> JoinRequestStatus:
+        if value == JoinRequestStatus.PENDING:
+            raise ValueError("Decision must be approved or rejected.")
+
+        return value

@@ -1,10 +1,13 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, status
 
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.core.dependencies import get_current_user
+from app.core.permissions import require_roles
 from app.db.mongodb import get_database
+from app.schemas.organizations import OrgRole, MembershipStatus
 from app.schemas.users import (
     UserStatus,
-    UserResponse,
     UserRegistrationRequest,
 )
 from app.services.users_service import register_user
@@ -13,7 +16,6 @@ router = APIRouter(
     prefix="/users",
     tags=["Users"],
 )
-
 
 def serialize_user(user: dict) -> dict:
     """Convert MongoDB user document into an API response."""
@@ -28,51 +30,79 @@ def serialize_user(user: dict) -> dict:
         "updated_at": user["updated_at"],
     }
 
-
 @router.get("/")
-async def get_users():
+async def get_users(
+    current_user: dict = Depends(get_current_user),
+):
+    """List users belonging to the authenticated organization."""
+
     db = get_database()
 
-    users = await db["users"].find().to_list(length=100)
+    users = await db["users"].find(
+        {
+            "parent_organization_id": current_user["organization_id"]
+        }
+    ).to_list(length=100)
 
     return [serialize_user(user) for user in users]
 
-
-@router.get("/{user_id}")
-async def get_user(user_id: str):
-    db = get_database()
-
-    user = await db["users"].find_one({"_id": user_id})
-
-    if not user:
-        raise HTTPException(
-            status_code=404,
-            detail="User not found.",
-        )
-
-    return serialize_user(user)
-
 @router.get("/employee/{employee_id}")
-async def get_user_by_employee_id(employee_id: str):
+async def get_user_by_employee_id(
+    employee_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Retrieve an employee within the authenticated organization."""
+
     db = get_database()
 
     membership = await db["organization_members"].find_one(
-        {"employee_id": employee_id}
+        {
+            "employee_id": employee_id,
+            "organization_id": current_user["organization_id"],
+            "status": MembershipStatus.ACTIVE.value,
+        }
     )
 
     if not membership:
         raise HTTPException(
-            status_code=404,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail="Employee not found.",
         )
 
     user = await db["users"].find_one(
-        {"_id": membership["user_id"]}
+        {
+            "_id": membership["user_id"],
+            "parent_organization_id": current_user["organization_id"],
+        }
     )
 
     if not user:
         raise HTTPException(
-            status_code=404,
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee not found.",
+        )
+
+    return serialize_user(user)
+
+@router.get("/{user_id}")
+async def get_user(
+    user_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Retrieve a user within the authenticated organization."""
+
+    db = get_database()
+
+    user = await db["users"].find_one(
+        {
+            "_id": user_id,
+            "parent_organization_id": current_user["organization_id"],
+        }
+    )
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found.",
         )
 
@@ -80,44 +110,75 @@ async def get_user_by_employee_id(employee_id: str):
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
 async def create_new_user(request: UserRegistrationRequest):
+    """Register a user in an existing active organization."""
+
     try:
         return await register_user(request)
 
     except ValueError as exc:
-        print(f"Registration failed: {exc}")
-
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
-        
+
 @router.patch("/{user_id}/status")
 async def update_user_status(
     user_id: str,
-    status: UserStatus,
+    status_value: UserStatus,
+    current_user: dict = Depends(
+        require_roles(
+            OrgRole.OWNER,
+            OrgRole.ADMIN,
+        )
+    ),
 ):
+    """Update a user's status within the authenticated organization."""
+
     db = get_database()
 
-    user = await db["users"].find_one({"_id": user_id})
+    organization_id = current_user["organization_id"]
+
+    user = await db["users"].find_one(
+        {
+            "_id": user_id,
+            "parent_organization_id": organization_id,
+        }
+    )
 
     if not user:
         raise HTTPException(
-            status_code=404,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found.",
         )
 
+    organization = await db["organizations"].find_one(
+        {"_id": organization_id}
+    )
+
+    if organization and organization.get("owner_user_id") == user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The organization owner cannot be deactivated through this endpoint.",
+        )
+
     await db["users"].update_one(
-        {"_id": user_id},
+        {
+            "_id": user_id,
+            "parent_organization_id": organization_id,
+        },
         {
             "$set": {
-                "status": status.value,
-                "updated_at": __import__("datetime").datetime.now(
-                    __import__("datetime").timezone.utc
-                ),
+                "status": status_value.value,
+                "updated_at": datetime.now(timezone.utc),
             }
         },
     )
 
-    updated_user = await db["users"].find_one({"_id": user_id})
+    updated_user = await db["users"].find_one(
+        {
+            "_id": user_id,
+            "parent_organization_id": organization_id,
+        }
+    )
 
     return serialize_user(updated_user)

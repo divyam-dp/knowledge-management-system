@@ -16,3 +16,17 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user: AuthenticatedUser
+
+class OnboardingUser(BaseModel):
+    id: str
+    email: str
+    full_name: str
+    organization_id: str | None = None
+    role: str | None = None
+
+class OnboardingTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    onboarding: bool
+    user: OnboardingUser

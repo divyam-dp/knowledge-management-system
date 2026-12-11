@@ -34,9 +34,11 @@ class UserBase(BaseModel):
 
 class UserCreateInternal(UserBase):
     ## Internal user creation model.
-    ## Accepts an already-generated password hash.
     password_hash: str = Field(min_length=1)
-    parent_organization_name: str = Field(min_length=1, max_length=255)
+    parent_organization_id: str = Field(min_length=1, max_length=255)
+
+class UserSignupRequest(UserBase):
+    password: str = Field(min_length=8, max_length=128)
 
 class UserRegistrationRequest(UserBase):
     password: str = Field(min_length=8, max_length=128)

@@ -70,6 +70,17 @@ async def connect_to_mongodb() -> None:
             "initialized successfully."
         )
 
+        # 8. Initialize organization join request indexes.
+        from app.repositories.organizations_join_request_repository import (
+            initialize_organization_join_request_indexes,
+        )
+
+        await initialize_organization_join_request_indexes()
+        print(
+            "MongoDB organization join request indexes "
+            "initialized successfully."
+        )
+
     except Exception:
         await client.close()
         client = None

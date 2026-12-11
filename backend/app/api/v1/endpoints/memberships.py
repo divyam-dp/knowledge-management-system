@@ -5,7 +5,7 @@ from app.core.permissions import (
     require_current_organization,
     require_roles,
 )
-from app.schemas.organizations import OrgRole
+from app.schemas.organizations import OrgRole, MembershipStatus
 
 from app.repositories.organizations_member_repository import (
     get_memberships_by_organization,
@@ -19,21 +19,12 @@ from app.services.organizations_service import transfer_employee
 router = APIRouter(
     prefix="/organizations/{organization_id}/members",
     tags=["Organization Memberships"],
-    dependencies=[
-        Depends(require_current_organization),
-        Depends(
-            require_roles(
-                OrgRole.OWNER,
-                OrgRole.ADMIN,
-            )
-        ),
+    dependencies=[Depends(require_current_organization),
     ],
 )
 
-
 class MembershipRoleUpdateRequest(BaseModel):
     role: OrgRole
-
 
 class EmployeeTransferRequest(BaseModel):
     new_organization_id: str
@@ -48,6 +39,7 @@ async def list_organization_members(
     try:
         return await get_memberships_by_organization(
             organization_id=organization_id,
+            status=MembershipStatus.ACTIVE,
         )
 
     except ValueError as exc:
@@ -62,12 +54,17 @@ async def change_member_role(
     organization_id: str,
     user_id: str,
     request: MembershipRoleUpdateRequest,
+    current_user: dict = Depends(
+        require_roles(OrgRole.OWNER, OrgRole.ADMIN)
+    ),
 ):
     try:
         membership = await update_membership_role(
             organization_id=organization_id,
             user_id=user_id,
             new_role=request.role,
+            acting_user_id=current_user["_id"],
+            acting_user_role=current_user["role"],
         )
 
         if not membership:

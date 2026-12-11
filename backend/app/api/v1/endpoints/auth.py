@@ -1,27 +1,42 @@
-from argon2 import PasswordHasher
-from argon2.exceptions import (
-    InvalidHashError,
-    VerificationError,
-    VerifyMismatchError,
-)
-
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.core.security import create_access_token
-from app.core.dependencies import get_current_user
+from app.core.security import (
+    create_access_token,
+    create_onboarding_token,
+    verify_password,
+)
+from app.core.dependencies import get_current_user, get_onboarding_user
 from app.db.mongodb import get_database
-from app.schemas.auth import LoginRequest, TokenResponse
+from app.schemas.auth import (
+    AuthenticatedUser,
+    LoginRequest,
+    OnboardingTokenResponse,
+    OnboardingUser,
+    TokenResponse,
+)
 from app.schemas.organizations import MembershipStatus, OrgStatus
-from app.schemas.users import UserStatus
+from app.schemas.users import UserSignupRequest, UserStatus
+from app.services.users_service import signup_user
 
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"],
 )
 
-password_hasher = PasswordHasher()
+@router.post("/signup", status_code=status.HTTP_201_CREATED)
+async def signup(request: UserSignupRequest):
+    try:
+        return await signup_user(request)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse | OnboardingTokenResponse,
+)
 async def login(request: LoginRequest):
     db = get_database()
 
@@ -46,16 +61,7 @@ async def login(request: LoginRequest):
         )
 
     # Verify password using Argon2.
-    try:
-        password_hasher.verify(
-            password_hash,
-            request.password,
-        )
-    except (
-        VerifyMismatchError,
-        VerificationError,
-        InvalidHashError,
-    ):
+    if not verify_password(request.password, password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
@@ -70,25 +76,32 @@ async def login(request: LoginRequest):
 
     organization_id = user.get("parent_organization_id")
 
-    if not organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User has no assigned organization.",
+    membership = None
+
+    if organization_id:
+        # Validate active organization membership.
+        membership = await db["organization_members"].find_one(
+            {
+                "user_id": user["_id"],
+                "organization_id": organization_id,
+                "status": MembershipStatus.ACTIVE.value,
+            }
         )
 
-    # Validate active organization membership.
-    membership = await db["organization_members"].find_one(
-        {
-            "user_id": user["_id"],
-            "organization_id": organization_id,
-            "status": MembershipStatus.ACTIVE.value,
-        }
-    )
+    if not organization_id or membership is None:
+        token, expires_in = create_onboarding_token(user["_id"])
 
-    if membership is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Active organization membership required.",
+        return OnboardingTokenResponse(
+            access_token=token,
+            expires_in=expires_in,
+            onboarding=True,
+            user=OnboardingUser(
+                id=user["_id"],
+                email=user["email"],
+                full_name=user["full_name"],
+                organization_id=None,
+                role=None,
+            ),
         )
 
     # Validate organization status.
@@ -111,21 +124,31 @@ async def login(request: LoginRequest):
         organization_id=organization_id,
     )
 
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "expires_in": expires_in,
-        "user": {
-            "id": user["_id"],
-            "email": user["email"],
-            "full_name": user["full_name"],
-            "organization_id": organization_id,
-            "role": membership["role"],
-        },
-    }
+    return TokenResponse(
+        access_token=token,
+        expires_in=expires_in,
+        user=AuthenticatedUser(
+            id=user["_id"],
+            email=user["email"],
+            full_name=user["full_name"],
+            organization_id=organization_id,
+            role=membership["role"],
+        ),
+    )
 
 @router.get("/me")
 async def get_logged_in_user(
     current_user: dict = Depends(get_current_user),
 ):
     return current_user
+
+@router.get("/onboarding/me")
+async def get_onboarding_profile(
+    current_user: dict = Depends(get_onboarding_user),
+):
+    return {
+        "id": current_user["id"],
+        "email": current_user["email"],
+        "full_name": current_user["full_name"],
+        "status": current_user["status"],
+    }

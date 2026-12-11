@@ -2,20 +2,63 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from argon2 import PasswordHasher
 from pymongo.errors import DuplicateKeyError
 
 from app.db.mongodb import get_database
 from app.schemas.organizations import OrgRole, MembershipStatus, OrgStatus
-from app.schemas.users import UserRegistrationRequest, UserStatus
-
-
-password_hasher = PasswordHasher()
+from app.schemas.users import (
+    UserRegistrationRequest,
+    UserSignupRequest,
+    UserStatus,
+)
+from app.core.security import hash_password
 
 USERS_COLLECTION = "users"
 ORGANIZATIONS_COLLECTION = "organizations"
 MEMBERS_COLLECTION = "organization_members"
 
+async def signup_user(user_data: UserSignupRequest) -> dict:
+    db = get_database()
+
+    users_collection = db[USERS_COLLECTION]
+
+    existing_user = await users_collection.find_one(
+        {"email": user_data.email}
+    )
+
+    if existing_user is not None:
+        raise ValueError("Email already registered.")
+
+    user_id = str(uuid4())
+    now = datetime.now(timezone.utc)
+
+    user = {
+        "_id": user_id,
+        "email": user_data.email,
+        "full_name": user_data.full_name,
+        "password_hash": hash_password(user_data.password),
+        "parent_organization_id": None,
+        "status": UserStatus.ACTIVE.value,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    try:
+        await users_collection.insert_one(user)
+    except DuplicateKeyError as exc:
+        raise ValueError("Email already registered.") from exc
+
+    return {
+        "user": {
+            "id": user_id,
+            "email": user["email"],
+            "full_name": user["full_name"],
+            "parent_organization_id": None,
+            "status": user["status"],
+            "created_at": now,
+            "updated_at": now,
+        }
+    }
 
 async def register_user(user_data: UserRegistrationRequest) -> dict:
     db = get_database()
@@ -48,7 +91,7 @@ async def register_user(user_data: UserRegistrationRequest) -> dict:
     membership_id = str(uuid4())
     now = datetime.now(timezone.utc)
 
-    hashed_password = password_hasher.hash(user_data.password)
+    hashed_password = hash_password(user_data.password)
 
     user = {
         "_id": user_id,
@@ -76,7 +119,7 @@ async def register_user(user_data: UserRegistrationRequest) -> dict:
 
     try:
         async with db.client.start_session() as session:
-            async with await session.start_transaction():
+            async with session.start_transaction():
 
                 await users_collection.insert_one(user, session=session)
 
