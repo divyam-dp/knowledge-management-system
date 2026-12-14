@@ -1,8 +1,20 @@
-from pydantic import BaseModel, EmailStr, Field
+import re
+
+from pydantic import BaseModel, Field, field_validator
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: str
     password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+        if not re.fullmatch(pattern, value):
+            raise ValueError("Invalid email address")
+
+        return value
 
 class AuthenticatedUser(BaseModel):
     id: str

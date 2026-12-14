@@ -121,7 +121,7 @@ async def create_organization_with_owner(
 
     try:
         async with client.start_session() as session:
-            async with session.start_transaction():
+            async with await session.start_transaction():
 
                 await organizations.insert_one(
                     organization,
@@ -194,6 +194,166 @@ async def create_organization_with_owner(
             "status": MembershipStatus.ACTIVE.value,
         },
     }
+
+async def create_organization_for_onboarding_user(
+    user_id: str,
+    organization_name: str,
+    employee_id: str | None = None,
+) -> dict:
+    """
+    Create an organization for an already-authenticated onboarding user.
+
+    The existing user account is promoted to OWNER instead of creating a
+    duplicate user record.
+    """
+
+    db = get_database()
+
+    organizations = db[ORGANIZATIONS_COLLECTION]
+    users = db[USERS_COLLECTION]
+    memberships = db[MEMBERS_COLLECTION]
+
+    organization_name = organization_name.strip()
+
+    if not organization_name:
+        raise ValueError("Organization name cannot be empty.")
+
+    duplicate_organization = await organizations.find_one(
+        {
+            "name": {
+                "$regex": f"^{re.escape(organization_name)}$",
+                "$options": "i",
+            }
+        }
+    )
+
+    if duplicate_organization is not None:
+        raise ValueError(
+            "An organization with this name already exists."
+        )
+
+    user = await users.find_one({"_id": user_id})
+
+    if user is None:
+        raise ValueError("User does not exist.")
+
+    if user.get("status") != UserStatus.ACTIVE.value:
+        raise ValueError(
+            "Inactive or suspended users cannot create an organization."
+        )
+
+    if user.get("parent_organization_id"):
+        raise ValueError(
+            "User already belongs to an organization."
+        )
+
+    existing_active = await memberships.find_one(
+        {
+            "user_id": user_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    if existing_active is not None:
+        raise ValueError(
+            "User already has an active organization membership."
+        )
+
+    organization_id = str(uuid4())
+    now = datetime.now(timezone.utc)
+
+    organization = {
+        "_id": organization_id,
+        "name": organization_name,
+        "owner_user_id": user_id,
+        "status": OrgStatus.ACTIVE.value,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    membership = {
+        "_id": str(uuid4()),
+        "user_id": user_id,
+        "organization_id": organization_id,
+        "employee_id": employee_id,
+        "role": OrgRole.OWNER.value,
+        "status": MembershipStatus.ACTIVE.value,
+        "joined_at": now,
+        "left_at": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    client = db.client
+
+    try:
+        async with client.start_session() as session:
+            async with await session.start_transaction():
+
+                await organizations.insert_one(
+                    organization,
+                    session=session,
+                )
+
+                user_update_result = await users.update_one(
+                    {
+                        "_id": user_id,
+                        "parent_organization_id": None,
+                        "status": UserStatus.ACTIVE.value,
+                    },
+                    {
+                        "$set": {
+                            "parent_organization_id": organization_id,
+                            "updated_at": now,
+                        }
+                    },
+                    session=session,
+                )
+
+                if user_update_result.modified_count != 1:
+                    raise ValueError(
+                        "User already belongs to an organization."
+                    )
+
+                await memberships.insert_one(
+                    membership,
+                    session=session,
+                )
+
+    except DuplicateKeyError as exc:
+        details = exc.details or {}
+        key_pattern = details.get("keyPattern", {})
+        key_value = details.get("keyValue", {})
+
+        if "user_id" in key_pattern or "user_id" in key_value:
+            raise ValueError(
+                "User already has an active organization membership."
+            ) from exc
+
+        raise ValueError(
+            "An organization with this name may already exist."
+        ) from exc
+
+    return {
+        "organization": {
+            "id": organization_id,
+            "name": organization_name,
+            "owner_user_id": user_id,
+            "status": OrgStatus.ACTIVE.value,
+        },
+        "owner": {
+            "id": user_id,
+            "email": user["email"],
+            "full_name": user["full_name"],
+            "role": OrgRole.OWNER.value,
+        },
+        "membership": {
+            "id": membership["_id"],
+            "employee_id": employee_id,
+            "status": MembershipStatus.ACTIVE.value,
+        },
+    }
+
 
 async def transfer_employee(
     user_id: str,

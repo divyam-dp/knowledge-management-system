@@ -15,6 +15,14 @@ async def initialize_folder_indexes() -> None:
     )
 
     await collection.create_index(
+        [("organization_id", ASCENDING), ("parent_folder_id", ASCENDING)]
+    )
+
+    await collection.create_index(
+        [("organization_id", ASCENDING), ("is_deleted", ASCENDING)]
+    )
+
+    await collection.create_index(
         [("is_deleted", ASCENDING)]
     )
 
@@ -41,16 +49,22 @@ async def create_folder(folder_data: dict) -> dict:
 
 async def get_folders(
     parent_folder_id: str | None = None,
+    organization_id: str | None = None,
 ) -> list[dict]:
     # List folders under a specified parent.
 
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    cursor = collection.find({
+    query = {
         "parent_folder_id": parent_folder_id,
         "is_deleted": False,
-    }).sort("name", ASCENDING)
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    cursor = collection.find(query).sort("name", ASCENDING)
 
     folders = await cursor.to_list(length=1000)
 
@@ -63,32 +77,46 @@ async def get_folders(
 async def folder_name_exists(
     name: str,
     parent_folder_id: str | None,
+    organization_id: str | None = None,
 ) -> bool:
     #Check for duplicate folder names under the same parent.
 
     db = get_database()
     collection = db[COLLECTION_NAME]
 
+    query = {
+        "name": name,
+        "parent_folder_id": parent_folder_id,
+        "is_deleted": False,
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
     existing = await collection.find_one(
-        {
-            "name": name,
-            "parent_folder_id": parent_folder_id,
-            "is_deleted": False,
-        },
+        query,
         {"_id": 1},
     )
 
     return existing is not None
 
-async def get_folder_by_id(folder_id: str) -> dict | None:
+async def get_folder_by_id(
+    folder_id: str,
+    organization_id: str | None = None,
+) -> dict | None:
     # Retrieve an active folder by ID.
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    folder = await collection.find_one({
+    query = {
         "_id": folder_id,
         "is_deleted": False,
-    })
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    folder = await collection.find_one(query)
 
     if folder is None:
         return None
@@ -97,15 +125,49 @@ async def get_folder_by_id(folder_id: str) -> dict | None:
 
     return folder
 
-async def rename_folder(folder_id:str, new_name:str) -> dict | None:
+async def get_deleted_folder_by_id(
+    folder_id: str,
+    organization_id: str | None = None,
+) -> dict | None:
+    # Retrieve a deleted folder by ID.
     db = get_database()
     collection = db[COLLECTION_NAME]
-    
+
+    query = {
+        "_id": folder_id,
+        "is_deleted": True,
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    folder = await collection.find_one(query)
+
+    if folder is None:
+        return None
+
+    folder["id"] = folder.pop("_id")
+
+    return folder
+
+async def rename_folder(
+    folder_id: str,
+    new_name: str,
+    organization_id: str | None = None,
+) -> dict | None:
+    db = get_database()
+    collection = db[COLLECTION_NAME]
+
+    query = {
+        "_id": folder_id,
+        "is_deleted": False,
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
     result = await collection.update_one(
-        {
-            "_id": folder_id,
-            "is_deleted": False,
-        },
+        query,
         {
             "$set":{
                 "name" : new_name,
@@ -115,30 +177,49 @@ async def rename_folder(folder_id:str, new_name:str) -> dict | None:
     )
     if result.matched_count == 0:
         return None
-    return await get_folder_by_id(folder_id)
+    return await get_folder_by_id(folder_id, organization_id)
 
-async def get_folder_contents(folder_id: str) -> dict:
+async def get_folder_contents(
+    folder_id: str,
+    organization_id: str | None = None,
+) -> dict:
     # retrive folder's active files and subfolders
     db = get_database()
     folder_collection = db["folders"]
-    
-    child_folder_cursor = folder_collection.find({
+
+    child_folder_query = {
         "parent_folder_id": folder_id,
         "is_deleted": False,
-    }).sort("name", ASCENDING)
-    
+    }
+
+    if organization_id is not None:
+        child_folder_query["organization_id"] = organization_id
+
+    child_folder_cursor = folder_collection.find(
+        child_folder_query
+    ).sort("name", ASCENDING)
+
     child_folders = await child_folder_cursor.to_list(length=1000)
     
     for folder in child_folders:
         folder["id"] = folder.pop("_id")
-        
+
+    document_query = {
+        "folder_id": folder_id,
+        "$or": [
+            {"is_deleted": False},
+            {"is_deleted": {"$exists": False}},
+        ],
+    }
+
+    if organization_id is not None:
+        document_query["organization_id"] = organization_id
+
     document_collection = db["documents"]
-    document_cursor = document_collection.find({
-            "folder_id": folder_id,
-            "$or": [{"is_deleted": False},
-                    {"is_deleted": {"$exists": False}},]            
-        }).sort("name", ASCENDING)
-    
+    document_cursor = document_collection.find(
+        document_query
+    ).sort("name", ASCENDING)
+
     documents = await document_cursor.to_list(length=1000)
     
     for document in documents:
@@ -152,70 +233,103 @@ async def get_folder_contents(folder_id: str) -> dict:
     }
     
 
-async def folder_has_documents(folder_id: str) -> bool:
+async def folder_has_documents(
+    folder_id: str,
+    organization_id: str | None = None,
+) -> bool:
     """Check whether an active folder contains active documents."""
 
     db = get_database()
     collection = db["documents"]
 
+    query = {
+        "folder_id": folder_id,
+        "$or": [
+            {"is_deleted": False},
+            {"is_deleted": {"$exists": False}},
+        ],
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
     document = await collection.find_one(
-        {
-            "folder_id": folder_id,
-            "$or": [
-                {"is_deleted": False},
-                {"is_deleted": {"$exists": False}},
-            ],
-        },
+        query,
         {"_id": 1},
     )
 
     return document is not None
 
 
-async def folder_has_child_folders(folder_id: str) -> bool:
+async def folder_has_child_folders(
+    folder_id: str,
+    organization_id: str | None = None,
+) -> bool:
     """Check whether an active folder contains active child folders."""
 
     db = get_database()
     collection = db[COLLECTION_NAME]
 
+    query = {
+        "parent_folder_id": folder_id,
+        "is_deleted": False,
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
     child_folder = await collection.find_one(
-        {
-            "parent_folder_id": folder_id,
-            "is_deleted": False,
-        },
+        query,
         {"_id": 1},
     )
 
     return child_folder is not None
 
 
-async def soft_delete_folder(folder_id: str) -> dict | None:
+async def soft_delete_folder(
+    folder_id: str,
+    deleted_by: str | None = None,
+    organization_id: str | None = None,
+) -> dict | None:
     # Soft-delete a folder without physically removing its record.
     db = get_database()
     collection = db[COLLECTION_NAME]
 
     now = datetime.now(timezone.utc)
 
+    query = {
+        "_id": folder_id,
+        "is_deleted": False,
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    update_fields = {
+        "is_deleted": True,
+        "deleted_at": now,
+        "updated_at": now,
+    }
+
+    if deleted_by is not None:
+        update_fields["deleted_by"] = deleted_by
+
     result = await collection.update_one(
+        query,
         {
-            "_id": folder_id,
-            "is_deleted": False,
-        },
-        {
-            "$set": {
-                "is_deleted": True,
-                "deleted_at": now,
-                "updated_at": now,
-            },
+            "$set": update_fields,
         },
     )
 
     if result.matched_count == 0:
         return None
 
-    deleted_folder = await collection.find_one(
-        {"_id": folder_id}
-    )
+    find_query = {"_id": folder_id}
+
+    if organization_id is not None:
+        find_query["organization_id"] = organization_id
+
+    deleted_folder = await collection.find_one(find_query)
 
     if deleted_folder is None:
         return None
@@ -225,13 +339,20 @@ async def soft_delete_folder(folder_id: str) -> dict | None:
     return deleted_folder
 
 
-async def get_deleted_folders() -> list[dict]:
+async def get_deleted_folders(
+    organization_id: str | None = None,
+) -> list[dict]:
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    cursor = collection.find({
+    query = {
         "is_deleted": True,
-    }).sort("deleted_at", -1)
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    cursor = collection.find(query).sort("deleted_at", -1)
 
     folders = await cursor.to_list(length=1000)
 
@@ -241,14 +362,22 @@ async def get_deleted_folders() -> list[dict]:
     return folders
 
 
-async def restore_folder(folder_id: str) -> dict | None:
+async def restore_folder(
+    folder_id: str,
+    organization_id: str | None = None,
+) -> dict | None:
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    folder = await collection.find_one({
+    find_query = {
         "_id": folder_id,
         "is_deleted": True,
-    })
+    }
+
+    if organization_id is not None:
+        find_query["organization_id"] = organization_id
+
+    folder = await collection.find_one(find_query)
 
     if folder is None:
         return None
@@ -269,22 +398,31 @@ async def restore_folder(folder_id: str) -> dict | None:
     parent_folder_id = folder.get("parent_folder_id")
 
     if parent_folder_id is not None:
-        parent = await get_folder_by_id(parent_folder_id)
+        parent = await get_folder_by_id(
+            parent_folder_id,
+            organization_id,
+        )
         if parent is None:
             return None
 
     if await folder_name_exists(
         folder["name"],
         parent_folder_id,
+        organization_id,
     ):
         return None
 
+    restore_query = {
+        "_id": folder_id,
+        "is_deleted": True,
+        "deleted_at": folder["deleted_at"],
+    }
+
+    if organization_id is not None:
+        restore_query["organization_id"] = organization_id
+
     result = await collection.update_one(
-        {
-            "_id": folder_id,
-            "is_deleted": True,
-            "deleted_at": folder["deleted_at"],
-        },
+        restore_query,
         {
             "$set": {
                 "is_deleted": False,
@@ -292,6 +430,7 @@ async def restore_folder(folder_id: str) -> dict | None:
             },
             "$unset": {
                 "deleted_at": "",
+                "deleted_by": "",
             },
         },
     )
@@ -299,17 +438,25 @@ async def restore_folder(folder_id: str) -> dict | None:
     if result.matched_count == 0:
         return None
 
-    return await get_folder_by_id(folder_id)
+    return await get_folder_by_id(folder_id, organization_id)
 
 
-async def permanently_delete_folder(folder_id: str) -> bool:
+async def permanently_delete_folder(
+    folder_id: str,
+    organization_id: str | None = None,
+) -> bool:
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    folder = await collection.find_one({
+    find_query = {
         "_id": folder_id,
         "is_deleted": True,
-    })
+    }
+
+    if organization_id is not None:
+        find_query["organization_id"] = organization_id
+
+    folder = await collection.find_one(find_query)
 
     if folder is None:
         return False
@@ -325,21 +472,36 @@ async def permanently_delete_folder(folder_id: str) -> bool:
     if deleted_at < datetime.now(timezone.utc) - timedelta(days=14):
         return False
 
-    child_exists = await collection.find_one({
+    child_query = {
         "parent_folder_id": folder_id,
-    })
+    }
 
-    document_exists = await get_database()["documents"].find_one({
+    document_query = {
         "folder_id": folder_id,
-    })
+    }
+
+    if organization_id is not None:
+        child_query["organization_id"] = organization_id
+        document_query["organization_id"] = organization_id
+
+    child_exists = await collection.find_one(child_query)
+
+    document_exists = await get_database()["documents"].find_one(
+        document_query
+    )
 
     if child_exists or document_exists:
         return False
 
-    result = await collection.delete_one({
+    delete_query = {
         "_id": folder_id,
         "is_deleted": True,
         "deleted_at": folder["deleted_at"],
-    })
+    }
+
+    if organization_id is not None:
+        delete_query["organization_id"] = organization_id
+
+    result = await collection.delete_one(delete_query)
 
     return result.deleted_count == 1

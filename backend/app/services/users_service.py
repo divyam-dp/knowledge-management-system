@@ -153,7 +153,7 @@ async def register_user(user_data: UserRegistrationRequest) -> dict:
 
     try:
         async with db.client.start_session() as session:
-            async with session.start_transaction():
+            async with await session.start_transaction():
 
                 await users_collection.insert_one(user, session=session)
 

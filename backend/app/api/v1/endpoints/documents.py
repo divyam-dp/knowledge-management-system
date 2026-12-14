@@ -7,6 +7,7 @@ from math import ceil
 
 from fastapi import (
     APIRouter,
+    Depends,
     status,
     UploadFile,
     File,
@@ -14,6 +15,13 @@ from fastapi import (
     Query,
 )
 from fastapi.responses import FileResponse
+
+from app.core.dependencies import get_current_user
+from app.core.permissions import (
+    ensure_can_manage_document,
+    ensure_can_permanently_delete,
+    ensure_can_write,
+)
 
 from app.schemas.documents import (
     DocumentProcessingStatusResponse,
@@ -49,7 +57,10 @@ from app.repositories.document_repository import (
 
 from app.repositories.folder_repository import get_folder_by_id
 from app.repositories.processing_job_repository import create_processing_job
-from app.repositories.document_chunk_repository import get_document_chunks
+from app.repositories.document_chunk_repository import (
+    delete_document_chunks,
+    get_document_chunks,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,10 +75,18 @@ router = APIRouter(
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def upload_documents(file: UploadFile = File(...)):
+async def upload_documents(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
+):
+    ensure_can_write(current_user)
+
     storage_result = None
     saved_document = None
     document_id = str(uuid4())
+
+    organization_id = current_user["organization_id"]
+    user_id = current_user["id"]
 
     try:
         original_filename = file.filename or ""
@@ -78,8 +97,12 @@ async def upload_documents(file: UploadFile = File(...)):
         # Root folder for now.
         folder_id = None
 
-        # Reject duplicate filenames.
-        if await document_name_exists(original_filename, folder_id):
+        # Reject duplicate filenames within the organization.
+        if await document_name_exists(
+            original_filename,
+            folder_id,
+            organization_id=organization_id,
+        ):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="A document with this filename already exists in this folder",
@@ -100,13 +123,15 @@ async def upload_documents(file: UploadFile = File(...)):
             "content_type": file.content_type or "application/octet-stream",
             "size": storage_result["size"],
             "folder_id": folder_id,
+            "organization_id": organization_id,
             "created_at": datetime.now(timezone.utc),
-            "created_by": "EMP001",
+            "created_by": user_id,
             "status": "active",
             "processing_status": "pending",
             "storage_filename": storage_result["storage_filename"],
             "storage_path": storage_result["storage_path"],
-            "owner_id": "EMP001",
+            "owner_id": user_id,
+            "uploaded_by": user_id,
             "is_deleted": False,
         }
 
@@ -180,8 +205,13 @@ async def upload_documents(file: UploadFile = File(...)):
 async def list_documents(
     page: int = Query(1, ge=1),
     limit: int = Query(10, ge=1, le=100),
+    current_user: dict = Depends(get_current_user),
 ):
-    result = await get_documents_paginated(page, limit)
+    result = await get_documents_paginated(
+        page,
+        limit,
+        organization_id=current_user["organization_id"],
+    )
 
     total_pages = ceil(result["total"] / limit)
 
@@ -203,8 +233,12 @@ async def list_documents(
 )
 async def get_documents_by_filename(
     name: str = Query(..., min_length=1),
+    current_user: dict = Depends(get_current_user),
 ):
-    documents = await get_documents_by_name(name)
+    documents = await get_documents_by_name(
+        name,
+        organization_id=current_user["organization_id"],
+    )
 
     if not documents:
         raise HTTPException(
@@ -222,8 +256,13 @@ async def get_documents_by_filename(
 async def list_deleted_documents(
     page: int = Query(1, ge=1),
     limit: int = Query(10, ge=1, le=100),
+    current_user: dict = Depends(get_current_user),
 ):
-    result = await get_deleted_documents_paginated(page, limit)
+    result = await get_deleted_documents_paginated(
+        page,
+        limit,
+        organization_id=current_user["organization_id"],
+    )
 
     total_pages = ceil(result["total"] / limit)
 
@@ -244,8 +283,12 @@ async def list_deleted_documents(
 )
 async def get_deleted_documents_by_filename(
     name: str = Query(..., min_length=1),
+    current_user: dict = Depends(get_current_user),
 ):
-    documents = await get_deleted_documents_by_name(name)
+    documents = await get_deleted_documents_by_name(
+        name,
+        organization_id=current_user["organization_id"],
+    )
 
     if not documents:
         raise HTTPException(
@@ -260,8 +303,14 @@ async def get_deleted_documents_by_filename(
     "/bin/{document_id}",
     status_code=status.HTTP_200_OK,
 )
-async def get_deleted_document_details(document_id: str):
-    document = await get_deleted_document_by_id(document_id)
+async def get_deleted_document_details(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    document = await get_deleted_document_by_id(
+        document_id,
+        organization_id=current_user["organization_id"],
+    )
 
     if document is None:
         raise HTTPException(
@@ -276,9 +325,15 @@ async def get_deleted_document_details(document_id: str):
     response_model=DocumentProcessingStatusResponse,
     status_code=status.HTTP_200_OK,
 )
-async def get_document_processing_status(document_id: str):
+async def get_document_processing_status(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
     # Retrieve document metadata.
-    document = await get_document_by_id(document_id)
+    document = await get_document_by_id(
+        document_id,
+        organization_id=current_user["organization_id"],
+    )
 
     if document is None or document.get("is_deleted", False):
         raise HTTPException(
@@ -302,8 +357,12 @@ async def get_document_processing_status(document_id: str):
 )
 async def download_document_by_name(
     name: str = Query(..., min_length=1),
+    current_user: dict = Depends(get_current_user),
 ):
-    documents = await get_documents_by_name(name)
+    documents = await get_documents_by_name(
+        name,
+        organization_id=current_user["organization_id"],
+    )
 
     if not documents:
         raise HTTPException(
@@ -380,9 +439,15 @@ async def download_document_by_name(
     "/{document_id}/download",
     status_code=status.HTTP_200_OK,
 )
-async def download_document_by_id(document_id: str):
+async def download_document_by_id(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
 
-    document = await get_document_by_id(document_id)
+    document = await get_document_by_id(
+        document_id,
+        organization_id=current_user["organization_id"],
+    )
 
     if document is None or document.get("is_deleted", False):
         raise HTTPException(
@@ -435,9 +500,15 @@ async def download_document_by_id(document_id: str):
 async def rename_document_by_filename(
     name: str = Query(..., min_length=1),
     request: DocumentRenameRequest = ...,
+    current_user: dict = Depends(get_current_user),
 ):
+    organization_id = current_user["organization_id"]
+
     # Find the active document using its current filename.
-    documents = await get_documents_by_name(name)
+    documents = await get_documents_by_name(
+        name,
+        organization_id=organization_id,
+    )
 
     if not documents:
         raise HTTPException(
@@ -456,6 +527,9 @@ async def rename_document_by_filename(
         )
 
     document = documents[0]
+
+    ensure_can_manage_document(current_user, document)
+
     document_id = document["id"]
 
     # Validate the new filename.
@@ -473,6 +547,7 @@ async def rename_document_by_filename(
         filename=request.name,
         folder_id=document.get("folder_id"),
         exclude_document_id=document_id,
+        organization_id=organization_id,
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -483,6 +558,7 @@ async def rename_document_by_filename(
     updated_document = await rename_document(
         document_id=document_id,
         new_name=request.name,
+        organization_id=organization_id,
     )
 
     if updated_document is None:
@@ -498,9 +574,30 @@ async def rename_document_by_filename(
     "/{document_id}",
     status_code=status.HTTP_200_OK,
 )
-async def delete_document(document_id: str):
+async def delete_document(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    organization_id = current_user["organization_id"]
 
-    deleted_document = await soft_delete_document(document_id)
+    document = await get_document_by_id(
+        document_id,
+        organization_id=organization_id,
+    )
+
+    if document is None or document.get("is_deleted", False):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active document not found",
+        )
+
+    ensure_can_manage_document(current_user, document)
+
+    deleted_document = await soft_delete_document(
+        document_id,
+        deleted_by=current_user["id"],
+        organization_id=organization_id,
+    )
 
     if deleted_document is None:
         raise HTTPException(
@@ -521,9 +618,14 @@ async def delete_document(document_id: str):
 )
 async def restore_document_from_bin_by_name(
     name: str = Query(..., min_length=1),
+    current_user: dict = Depends(get_current_user),
 ):
+    organization_id = current_user["organization_id"]
 
-    documents = await get_deleted_documents_by_name(name)
+    documents = await get_deleted_documents_by_name(
+        name,
+        organization_id=organization_id,
+    )
 
     if not documents:
         raise HTTPException(
@@ -552,7 +654,12 @@ async def restore_document_from_bin_by_name(
 
     document = documents[0]
 
-    result = await restore_document_repository(document["id"])
+    ensure_can_manage_document(current_user, document)
+
+    result = await restore_document_repository(
+        document["id"],
+        organization_id=organization_id,
+    )
 
     if result["status"] == "not_found":
         raise HTTPException(
@@ -591,8 +698,16 @@ async def restore_document_from_bin_by_name(
 )
 async def permanently_delete_document_from_bin(
     name: str = Query(..., min_length=1),
+    current_user: dict = Depends(get_current_user),
 ):
-    documents = await get_deleted_documents_by_name(name)
+    ensure_can_permanently_delete(current_user)
+
+    organization_id = current_user["organization_id"]
+
+    documents = await get_deleted_documents_by_name(
+        name,
+        organization_id=organization_id,
+    )
 
     if not documents:
         raise HTTPException(
@@ -607,7 +722,8 @@ async def permanently_delete_document_from_bin(
         )
 
     result = await permanently_delete_document_repository(
-        documents[0]["id"]
+        documents[0]["id"],
+        organization_id=organization_id,
     )
 
     if result["status"] == "not_found":
@@ -640,6 +756,8 @@ async def permanently_delete_document_from_bin(
             detail="Document is being modified. Please retry.",
         )
 
+    await delete_document_chunks(documents[0]["id"])
+
     return {
         "message": "Document permanently deleted successfully",
         "name": result["name"],
@@ -653,9 +771,15 @@ async def permanently_delete_document_from_bin(
 async def move_existing_document(
     document_id: str,
     request: DocumentMoveRequest,
+    current_user: dict = Depends(get_current_user),
 ):
+    organization_id = current_user["organization_id"]
+
     # Find the document.
-    document = await get_document_by_id(document_id)
+    document = await get_document_by_id(
+        document_id,
+        organization_id=organization_id,
+    )
 
     if document is None or document.get("is_deleted", False):
         raise HTTPException(
@@ -663,13 +787,16 @@ async def move_existing_document(
             detail="Active document not found",
         )
 
+    ensure_can_manage_document(current_user, document)
+
     destination_folder_id = request.folder_id
     current_folder_id = document.get("folder_id")
 
     # Validate destination folder.
     if destination_folder_id is not None:
         destination_folder = await get_folder_by_id(
-            destination_folder_id
+            destination_folder_id,
+            organization_id=organization_id,
         )
 
         if destination_folder is None:
@@ -687,6 +814,7 @@ async def move_existing_document(
         filename=document["name"],
         folder_id=destination_folder_id,
         exclude_document_id=document_id,
+        organization_id=organization_id,
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -697,6 +825,7 @@ async def move_existing_document(
     updated_document = await move_document(
         document_id=document_id,
         destination_folder_id=destination_folder_id,
+        organization_id=organization_id,
     )
 
     if updated_document is None:

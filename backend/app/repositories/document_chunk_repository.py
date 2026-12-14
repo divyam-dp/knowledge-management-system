@@ -1,12 +1,16 @@
 from datetime import datetime, timezone
-from uuid import uuid4
 
-from pymongo import ASCENDING
+from pymongo import ASCENDING, ReplaceOne
 
 from app.db.mongodb import get_database
 
 
 COLLECTION_NAME = "document_chunks"
+
+
+def build_chunk_id(document_id: str, chunk_index: int) -> str:
+    # Deterministic chunk identifiers make re-processing idempotent.
+    return f"{document_id}:{chunk_index}"
 
 
 async def initialize_document_chunk_indexes() -> None:
@@ -30,34 +34,62 @@ async def initialize_document_chunk_indexes() -> None:
         name="chunk_document_lookup",
     )
 
+    await collection.create_index(
+        [("organization_id", ASCENDING), ("document_id", ASCENDING)],
+        name="chunk_organization_document_lookup",
+    )
+
 
 async def replace_document_chunks(
     document_id: str,
     chunks: list[dict],
+    organization_id: str | None = None,
+    uploader_id: str | None = None,
 ) -> int:
-    # Replace existing chunks for a document.
+    # Replace existing chunks for a document idempotently.
+    # Chunk IDs are derived from the document id and chunk index so retries
+    # overwrite the same records instead of inserting duplicates.
     collection = get_database()[COLLECTION_NAME]
 
+    now = datetime.now(timezone.utc)
     documents = []
 
-    for chunk in chunks:
-        chunk_document = chunk.copy()
+    for position, chunk in enumerate(chunks):
+        chunk_index = chunk.get("chunk_index", position)
 
-        chunk_document["id"] = str(uuid4())
-        chunk_document["created_at"] = datetime.now(timezone.utc)
+        chunk_document = chunk.copy()
+        chunk_document["id"] = build_chunk_id(document_id, chunk_index)
+        chunk_document["document_id"] = document_id
+        chunk_document["chunk_index"] = chunk_index
+        chunk_document["organization_id"] = organization_id
+        chunk_document["uploader_id"] = uploader_id
+        chunk_document["created_at"] = now
+        chunk_document["updated_at"] = now
         chunk_document["embedding"] = None
 
         documents.append(chunk_document)
 
-    # Remove previous chunks before inserting regenerated chunks.
-    await collection.delete_many({"document_id": document_id})
+    chunk_ids = [document["id"] for document in documents]
 
-    if not documents:
-        return 0
+    # Remove stale chunks first, including chunks created with the old
+    # random-ID scheme, to avoid conflicting with the unique
+    # (document_id, chunk_index) index during upsert.
+    stale_query = {"document_id": document_id}
 
-    result = await collection.insert_many(documents)
+    if chunk_ids:
+        stale_query["id"] = {"$nin": chunk_ids}
 
-    return len(result.inserted_ids)
+    await collection.delete_many(stale_query)
+
+    if documents:
+        await collection.bulk_write(
+            [
+                ReplaceOne({"id": document["id"]}, document, upsert=True)
+                for document in documents
+            ]
+        )
+
+    return len(documents)
 
 
 async def get_document_chunks(document_id: str) -> list[dict]:

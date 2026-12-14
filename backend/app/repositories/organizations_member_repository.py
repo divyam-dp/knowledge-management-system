@@ -602,8 +602,8 @@ async def transfer_user_organization(
 
     client = db.client
 
-    async with await client.start_session() as session:
-        async with session.start_transaction():
+    async with client.start_session() as session:
+        async with await session.start_transaction():
 
             # 1. Validate user.
             user = await users.find_one(

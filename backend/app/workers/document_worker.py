@@ -95,6 +95,12 @@ async def process_document(document_id: str) -> dict:
     stored_count = await replace_document_chunks(
         document_id=document_id,
         chunks=chunks,
+        organization_id=document.get("organization_id"),
+        uploader_id=(
+            document.get("uploaded_by")
+            or document.get("owner_id")
+            or document.get("created_by")
+        ),
     )
 
     if stored_count != len(chunks):

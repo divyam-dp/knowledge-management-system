@@ -43,7 +43,23 @@ async def connect_to_mongodb() -> None:
         await initialize_processing_job_indexes()
         print("MongoDB processing job indexes initialized successfully.")
 
-        # 5. Initialize user indexes.
+        # 5. Initialize folder indexes.
+        from app.repositories.folder_repository import (
+            initialize_folder_indexes,
+        )
+
+        await initialize_folder_indexes()
+        print("MongoDB folder indexes initialized successfully.")
+
+        # 6. Initialize document chunk indexes.
+        from app.repositories.document_chunk_repository import (
+            initialize_document_chunk_indexes,
+        )
+
+        await initialize_document_chunk_indexes()
+        print("MongoDB document chunk indexes initialized successfully.")
+
+        # 7. Initialize user indexes.
         from app.repositories.user_repository import (
             initialize_user_indexes,
         )
@@ -51,7 +67,7 @@ async def connect_to_mongodb() -> None:
         await initialize_user_indexes()
         print("MongoDB user indexes initialized successfully.")
 
-        # 6. Initialize organization indexes.
+        # 8. Initialize organization indexes.
         from app.repositories.organizations_repository import (
             initialize_organization_indexes,
         )
@@ -59,7 +75,7 @@ async def connect_to_mongodb() -> None:
         await initialize_organization_indexes()
         print("MongoDB organization indexes initialized successfully.")
 
-        # 7. Initialize organization membership indexes.
+        # 9. Initialize organization membership indexes.
         from app.repositories.organizations_member_repository import (
             initialize_organization_member_indexes,
         )
@@ -70,7 +86,7 @@ async def connect_to_mongodb() -> None:
             "initialized successfully."
         )
 
-        # 8. Initialize organization join request indexes.
+        # 10. Initialize organization join request indexes.
         from app.repositories.organizations_join_request_repository import (
             initialize_organization_join_request_indexes,
         )

@@ -64,8 +64,7 @@ async def change_member_role(
             organization_id=organization_id,
             user_id=user_id,
             new_role=request.role,
-            acting_user_id=current_user["_id"],
-            acting_user_role=current_user["role"],
+            acting_user_id=current_user["id"],
         )
 
         if not membership:

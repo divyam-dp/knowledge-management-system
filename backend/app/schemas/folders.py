@@ -39,9 +39,14 @@ class FolderResponse(BaseModel):
     id: str
     name: str
     parent_folder_id: str | None = None
+    organization_id: str | None = None
     created_at: datetime
     updated_at: datetime
     created_by: str
+    owner_id: str | None = None
+    is_deleted: bool = False
+    deleted_at: datetime | None = None
+    deleted_by: str | None = None
 
 class FolderListResponse(BaseModel):
     items: list[FolderResponse]

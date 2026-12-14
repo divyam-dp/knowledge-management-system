@@ -3,12 +3,14 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.core.dependencies import get_onboarding_user
 from app.core.permissions import require_current_organization
 from app.repositories.organizations_repository import (
     get_organization_by_id,
 )
 from app.schemas.organizations import OrgStatus
 from app.services.organizations_service import (
+    create_organization_for_onboarding_user,
     create_organization_with_owner,
 )
 from app.db.mongodb import get_database
@@ -24,6 +26,27 @@ class OrganizationCreateRequest(BaseModel):
     owner_full_name: str = Field(min_length=2, max_length=150)
     password: str = Field(min_length=8, max_length=128)
     employee_id: str | None = Field(default=None, max_length=50)
+
+class OnboardingOrganizationCreateRequest(BaseModel):
+    organization_name: str = Field(min_length=2, max_length=150)
+    employee_id: str | None = Field(default=None, max_length=50)
+
+@router.post("/onboarding", status_code=201)
+async def create_organization_for_onboarding(
+    request: OnboardingOrganizationCreateRequest,
+    current_user: dict = Depends(get_onboarding_user),
+):
+    try:
+        return await create_organization_for_onboarding_user(
+            user_id=current_user["id"],
+            organization_name=request.organization_name,
+            employee_id=request.employee_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
 
 @router.post("/", status_code=201)
 async def create_organization(request: OrganizationCreateRequest):

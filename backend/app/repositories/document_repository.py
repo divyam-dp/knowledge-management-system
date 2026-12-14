@@ -20,6 +20,14 @@ async def initialize_document_indexes() -> None:
     await collection.create_index([("folder_id", ASCENDING)])
 
     await collection.create_index(
+        [("organization_id", ASCENDING), ("folder_id", ASCENDING)]
+    )
+
+    await collection.create_index(
+        [("organization_id", ASCENDING), ("is_deleted", ASCENDING)]
+    )
+
+    await collection.create_index(
         [("status", ASCENDING), ("created_at", DESCENDING)]
     )
 
@@ -32,6 +40,7 @@ async def document_name_exists(
     filename: str,
     folder_id: str | None,
     exclude_document_id: str | None = None,
+    organization_id: str | None = None,
 ) -> bool:
     """
     Check whether an active document already uses this name
@@ -55,6 +64,9 @@ async def document_name_exists(
 
     if exclude_document_id is not None:
         query["_id"] = {"$ne": exclude_document_id}
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
 
     existing_document = await collection.find_one(
         query,
@@ -94,12 +106,20 @@ async def delete_document_metadata(document_id: str) -> bool:
 
     return result.deleted_count == 1
 
-async def get_document_by_id(document_id: str) -> dict | None:
+async def get_document_by_id(
+    document_id: str,
+    organization_id: str | None = None,
+) -> dict | None:
     # Retrieve a document using its UUID.
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    document = await collection.find_one({"_id": document_id})
+    query = {"_id": document_id}
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    document = await collection.find_one(query)
 
     if document is None:
         return None
@@ -109,19 +129,27 @@ async def get_document_by_id(document_id: str) -> dict | None:
     return document
 
 
-async def get_documents_by_name(filename: str) -> list[dict]:
+async def get_documents_by_name(
+    filename: str,
+    organization_id: str | None = None,
+) -> list[dict]:
     """Retrieve active documents matching an exact filename."""
 
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    cursor = collection.find({
+    query = {
         "name": filename,
         "$or": [
             {"is_deleted": False},
             {"is_deleted": {"$exists": False}},
         ],
-    })
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    cursor = collection.find(query)
 
     documents = await cursor.to_list(length=100)
 
@@ -131,7 +159,11 @@ async def get_documents_by_name(filename: str) -> list[dict]:
     return documents
 
 
-async def get_documents_paginated(page: int, limit: int) -> dict:
+async def get_documents_paginated(
+    page: int,
+    limit: int,
+    organization_id: str | None = None,
+) -> dict:
     """Retrieve a paginated list of active documents."""
 
     db = get_database()
@@ -143,6 +175,9 @@ async def get_documents_paginated(page: int, limit: int) -> dict:
             {"is_deleted": {"$exists": False}},
         ]
     }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
 
     skip = (page - 1) * limit
 
@@ -171,6 +206,7 @@ async def get_documents_paginated(page: int, limit: int) -> dict:
 async def rename_document(
     document_id: str,
     new_name: str,
+    organization_id: str | None = None,
 ) -> dict | None:
     """
     Rename an active document in MongoDB.
@@ -190,6 +226,9 @@ async def rename_document(
         ],
     }
 
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
     result = await collection.update_one(
         query,
         {
@@ -202,9 +241,12 @@ async def rename_document(
     if result.matched_count == 0:
         return None
 
-    updated_document = await collection.find_one(
-        {"_id": document_id}
-    )
+    find_query = {"_id": document_id}
+
+    if organization_id is not None:
+        find_query["organization_id"] = organization_id
+
+    updated_document = await collection.find_one(find_query)
 
     if updated_document is None:
         return None
@@ -213,7 +255,11 @@ async def rename_document(
 
     return updated_document
 
-async def soft_delete_document(document_id: str) -> dict | None:
+async def soft_delete_document(
+    document_id: str,
+    deleted_by: str | None = None,
+    organization_id: str | None = None,
+) -> dict | None:
     """Move an active document to the bin without deleting its file."""
 
     db = get_database()
@@ -227,24 +273,35 @@ async def soft_delete_document(document_id: str) -> dict | None:
         ],
     }
 
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
     deleted_at = datetime.now(timezone.utc)
+
+    update_fields = {
+        "is_deleted": True,
+        "deleted_at": deleted_at,
+    }
+
+    if deleted_by is not None:
+        update_fields["deleted_by"] = deleted_by
 
     result = await collection.update_one(
         query,
         {
-            "$set": {
-                "is_deleted": True,
-                "deleted_at": deleted_at,
-            }
+            "$set": update_fields,
         },
     )
 
     if result.matched_count == 0:
         return None
 
-    deleted_document = await collection.find_one(
-        {"_id": document_id}
-    )
+    find_query = {"_id": document_id}
+
+    if organization_id is not None:
+        find_query["organization_id"] = organization_id
+
+    deleted_document = await collection.find_one(find_query)
 
     if deleted_document is None:
         return None
@@ -257,6 +314,7 @@ async def soft_delete_document(document_id: str) -> dict | None:
 async def get_deleted_documents_paginated(
     page: int,
     limit: int,
+    organization_id: str | None = None,
 ) -> dict:
     """Retrieve deleted documents with pagination."""
 
@@ -264,6 +322,10 @@ async def get_deleted_documents_paginated(
     collection = db[COLLECTION_NAME]
 
     query = {"is_deleted": True}
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
     skip = (page - 1) * limit
 
     total = await collection.count_documents(query)
@@ -291,16 +353,22 @@ async def get_deleted_documents_paginated(
 
 async def get_deleted_documents_by_name(
     filename: str,
+    organization_id: str | None = None,
 ) -> list[dict]:
     """Find deleted documents by exact filename."""
 
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    cursor = collection.find({
+    query = {
         "name": filename,
         "is_deleted": True,
-    }).sort("deleted_at", DESCENDING)
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    cursor = collection.find(query).sort("deleted_at", DESCENDING)
 
     documents = await cursor.to_list(length=100)
 
@@ -312,16 +380,22 @@ async def get_deleted_documents_by_name(
 
 async def get_deleted_document_by_id(
     document_id: str,
+    organization_id: str | None = None,
 ) -> dict | None:
     """Retrieve a deleted document using its UUID."""
 
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    document = await collection.find_one({
+    query = {
         "_id": document_id,
         "is_deleted": True,
-    })
+    }
+
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    document = await collection.find_one(query)
 
     if document is None:
         return None
@@ -331,17 +405,25 @@ async def get_deleted_document_by_id(
     return document
 
 
-async def restore_document(document_id: str) -> dict:
+async def restore_document(
+    document_id: str,
+    organization_id: str | None = None,
+) -> dict:
     # Restore a document from Bin within the 14-day retention period, at original file location
     db = get_database()
     collection = db[COLLECTION_NAME]
 
     # Find the document only if it is currently in Bin.
-    document = await collection.find_one({
+    find_query = {
         "_id": document_id,
         "is_deleted": True,
         "permanent_delete_in_progress": {"$ne": True},
-    })
+    }
+
+    if organization_id is not None:
+        find_query["organization_id"] = organization_id
+
+    document = await collection.find_one(find_query)
 
     if document is None:
         return {"status": "not_found"}
@@ -367,6 +449,7 @@ async def restore_document(document_id: str) -> dict:
     duplicate_exists = await document_name_exists(
         filename=document["name"],
         folder_id=document.get("folder_id"),
+        organization_id=organization_id,
     )
 
     if duplicate_exists:
@@ -374,12 +457,17 @@ async def restore_document(document_id: str) -> dict:
 
     # Use the original deletion timestamp in the update query
     # to prevent restoring a document changed concurrently.
+    restore_query = {
+        "_id": document_id,
+        "is_deleted": True,
+        "deleted_at": document["deleted_at"],
+    }
+
+    if organization_id is not None:
+        restore_query["organization_id"] = organization_id
+
     result = await collection.update_one(
-        {
-            "_id": document_id,
-            "is_deleted": True,
-            "deleted_at": document["deleted_at"],
-        },
+        restore_query,
         {
             "$set": {
                 "is_deleted": False,
@@ -387,6 +475,7 @@ async def restore_document(document_id: str) -> dict:
             },
             "$unset": {
                 "deleted_at": "",
+                "deleted_by": "",
             },
         },
     )
@@ -394,10 +483,15 @@ async def restore_document(document_id: str) -> dict:
     if result.matched_count == 0:
         return {"status": "conflict"}
 
-    restored_document = await collection.find_one({
+    restored_query = {
         "_id": document_id,
         "is_deleted": False,
-    })
+    }
+
+    if organization_id is not None:
+        restored_query["organization_id"] = organization_id
+
+    restored_document = await collection.find_one(restored_query)
 
     if restored_document is None:
         return {"status": "conflict"}
@@ -410,7 +504,10 @@ async def restore_document(document_id: str) -> dict:
     }
     
     
-async def permanently_delete_document(document_id: str) -> dict:
+async def permanently_delete_document(
+    document_id: str,
+    organization_id: str | None = None,
+) -> dict:
     ## Permanently delete a document from Bin.
     ## Physical file deletion happens before MongoDB metadata deletion.
     ## Only documents within the 14-day retention period are eligible.
@@ -418,11 +515,16 @@ async def permanently_delete_document(document_id: str) -> dict:
     db = get_database()
     collection = db[COLLECTION_NAME]
 
-    document = await collection.find_one({
+    find_query = {
         "_id": document_id,
         "is_deleted": True,
         "permanent_delete_in_progress": {"$ne": True},
-    })
+    }
+
+    if organization_id is not None:
+        find_query["organization_id"] = organization_id
+
+    document = await collection.find_one(find_query)
 
     if document is None:
         return {"status": "not_found"}
@@ -447,13 +549,18 @@ async def permanently_delete_document(document_id: str) -> dict:
         return {"status": "missing_path"}
 
     # Atomically claim the document to prevent concurrent restoration.
+    claim_query = {
+        "_id": document_id,
+        "is_deleted": True,
+        "deleted_at": document["deleted_at"],
+        "permanent_delete_in_progress": {"$ne": True},
+    }
+
+    if organization_id is not None:
+        claim_query["organization_id"] = organization_id
+
     claim_result = await collection.update_one(
-        {
-            "_id": document_id,
-            "is_deleted": True,
-            "deleted_at": document["deleted_at"],
-            "permanent_delete_in_progress": {"$ne": True},
-        },
+        claim_query,
         {
             "$set": {
                 "permanent_delete_in_progress": True,
@@ -477,11 +584,16 @@ async def permanently_delete_document(document_id: str) -> dict:
     except (OSError, ValueError):
         # Keep MongoDB metadata so the operation can be investigated
         # or retried. Release the deletion claim.
+        release_query = {
+            "_id": document_id,
+            "permanent_delete_in_progress": True,
+        }
+
+        if organization_id is not None:
+            release_query["organization_id"] = organization_id
+
         await collection.update_one(
-            {
-                "_id": document_id,
-                "permanent_delete_in_progress": True,
-            },
+            release_query,
             {
                 "$unset": {
                     "permanent_delete_in_progress": "",
@@ -493,12 +605,17 @@ async def permanently_delete_document(document_id: str) -> dict:
 
     # Remove metadata only after physical file deletion succeeds
     # or the physical file is confirmed missing.
-    result = await collection.delete_one({
+    delete_query = {
         "_id": document_id,
         "is_deleted": True,
         "deleted_at": document["deleted_at"],
         "permanent_delete_in_progress": True,
-    })
+    }
+
+    if organization_id is not None:
+        delete_query["organization_id"] = organization_id
+
+    result = await collection.delete_one(delete_query)
 
     if result.deleted_count == 0:
         return {"status": "conflict"}
@@ -512,6 +629,7 @@ async def permanently_delete_document(document_id: str) -> dict:
 async def move_document(
     document_id: str,
     destination_folder_id: str | None,
+    organization_id: str | None = None,
 ) -> dict | None:
     # Move an active document to another folder or root.
 
@@ -526,6 +644,9 @@ async def move_document(
         ],
     }
 
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
     result = await collection.update_one(
         query,
         {
@@ -538,9 +659,12 @@ async def move_document(
     if result.matched_count == 0:
         return None
 
-    updated_document = await collection.find_one(
-        {"_id": document_id}
-    )
+    find_query = {"_id": document_id}
+
+    if organization_id is not None:
+        find_query["organization_id"] = organization_id
+
+    updated_document = await collection.find_one(find_query)
 
     if updated_document is None:
         return None
