@@ -1,11 +1,19 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useState } from "react";
-import { ORGS } from "@/lib/data";
+import { apiRequest } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useKMS } from "@/lib/store";
 import Inspector from "./Inspector";
-import { glyph, Icon, IconName, input, RoleBadge } from "./ui";
+import { glyph, Icon, IconName, RoleBadge } from "./ui";
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 const NAV: [string, string, IconName][] = [
   ["/", "Home", "home"], ["/assistant", "Knowledge Assistant", "sparkle"], ["/activity", "Activity", "clock"],
@@ -15,12 +23,19 @@ const NAV: [string, string, IconName][] = [
 
 export default function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { items, org, setOrg, role, inspect } = useKMS();
+  const router = useRouter();
+  const { items, inspect, error, clearError } = useKMS();
+  const { user, token, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [search, setSearch] = useState(false);
   const [q, setQ] = useState("");
   const [pop, setPop] = useState<"" | "bell" | "user">("");
+  const [organizationName, setOrganizationName] = useState("");
+
+  const role = user?.role ?? "MEMBER";
+  const displayName = user?.full_name ?? "";
+  const displayEmail = user?.email ?? "";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -30,6 +45,29 @@ export default function Shell({ children }: { children: ReactNode }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => {
+    if (!token || !user?.organization_id) {
+      return;
+    }
+    let cancelled = false;
+    apiRequest<{ id: string; name: string }>(`/organizations/${user.organization_id}`, { token })
+      .then((organization) => {
+        if (!cancelled) setOrganizationName(organization.name);
+      })
+      .catch(() => {
+        if (!cancelled) setOrganizationName("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user?.organization_id]);
+
+  const signOut = () => {
+    logout();
+    setPop("");
+    router.replace("/sign-in");
+  };
 
   const hits = q ? items.filter((i) => !i.deleted && i.name.toLowerCase().includes(q.toLowerCase())).slice(0, 6) : [];
   const menu = "absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl bg-white/95 p-2 shadow-xl ring-1 ring-black/5 backdrop-blur-xl";
@@ -60,13 +98,15 @@ export default function Shell({ children }: { children: ReactNode }) {
         </ul>
         <div className="p-4">
           {collapsed && (
-            <button title={`${ORGS[org].name} · ${role} (click to switch)`} onClick={(e) => { e.stopPropagation(); setOrg((org + 1) % ORGS.length); }}
-              className="mx-auto hidden h-10 w-10 place-items-center rounded-2xl bg-black/5 text-sm font-semibold md:grid">{ORGS[org].name[0]}</button>
+            <div title={`${organizationName || "Organization"} · ${role}`}
+              className="mx-auto hidden h-10 w-10 place-items-center rounded-2xl bg-black/5 text-sm font-semibold md:grid">
+              {(organizationName || "O")[0].toUpperCase()}
+            </div>
           )}
           <div className={`rounded-2xl bg-black/[0.04] p-4 ${hide}`}>
-            <select aria-label="Organization" value={org} onClick={(e) => e.stopPropagation()} onChange={(e) => setOrg(Number(e.target.value))} className={`${input} w-full`}>
-              {ORGS.map((o, n) => <option key={o.name} value={n}>{o.name}</option>)}
-            </select>
+            <div aria-label="Organization" className="truncate rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-inset ring-black/10">
+              {organizationName || "Organization"}
+            </div>
             <div className="mt-3 flex items-center justify-between px-1 text-xs text-slate-500">Your role <RoleBadge role={role} /></div>
           </div>
         </div>
@@ -85,23 +125,28 @@ export default function Shell({ children }: { children: ReactNode }) {
               {pop === "bell" && (
                 <div className={menu} onClick={(e) => e.stopPropagation()}>
                   <p className="px-3 py-2.5 text-sm font-medium">Notifications</p>
-                  <p className="rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-black/[0.04]">API Design Guide.pdf is being indexed.</p>
-                  <p className="rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-black/[0.04]">Lena Fischer joined Acme Corp.</p>
+                  <p className="rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-black/[0.04]">You&apos;re all caught up.</p>
                 </div>
               )}
             </div>
             <div className="relative">
-              <button onClick={(e) => { e.stopPropagation(); setPop(pop === "user" ? "" : "user"); }} className="grid h-9 w-9 place-items-center rounded-full bg-slate-900 text-[11px] font-medium text-white" aria-label="Profile menu">AM</button>
+              <button onClick={(e) => { e.stopPropagation(); setPop(pop === "user" ? "" : "user"); }} className="grid h-9 w-9 place-items-center rounded-full bg-slate-900 text-[11px] font-medium text-white" aria-label="Profile menu">{initials(displayName)}</button>
               {pop === "user" && (
                 <div className={menu} onClick={(e) => e.stopPropagation()}>
-                  <p className="px-3 py-2.5 text-sm font-medium">Alex Morgan<br /><span className="text-xs font-normal text-slate-500">alex@acme.com</span></p>
+                  <p className="px-3 py-2.5 text-sm font-medium">{displayName || "Account"}<br /><span className="text-xs font-normal text-slate-500">{displayEmail}</span></p>
                   <Link href="/settings" onClick={() => setPop("")} className="block rounded-xl px-3 py-2.5 text-sm hover:bg-black/[0.04]">Settings</Link>
-                  <Link href="/sign-in" onClick={() => setPop("")} className="block rounded-xl px-3 py-2.5 text-sm hover:bg-black/[0.04]">Sign out</Link>
+                  <button type="button" onClick={signOut} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm hover:bg-black/[0.04]">Sign out</button>
                 </div>
               )}
             </div>
           </div>
         </header>
+        {error && (
+          <div className="mx-6 mt-2 flex items-start justify-between gap-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 md:mx-8" role="alert">
+            <span className="min-w-0 break-words">{error}</span>
+            <button type="button" onClick={(e) => { e.stopPropagation(); clearError(); }} className="shrink-0 text-xs font-medium text-red-500 hover:text-red-700">Dismiss</button>
+          </div>
+        )}
         <main className="flex-1 overflow-auto px-6 py-6 md:px-8 md:py-8">{children}</main>
       </div>
 

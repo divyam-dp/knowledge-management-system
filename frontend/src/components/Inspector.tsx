@@ -1,9 +1,12 @@
 "use client";
+import { useAuth } from "@/lib/auth";
 import { useKMS } from "@/lib/store";
 import { Btn, glyph, Icon, StatusBadge } from "./ui";
 
 export default function Inspector() {
-  const { inspected: i, inspect, trash, role } = useKMS();
+  const { inspected: i, inspect, trash, download } = useKMS();
+  const { user } = useAuth();
+  const role = user?.role ?? "MEMBER";
   return (
     <>
       {i && <div className="fixed inset-0 z-20 bg-slate-900/10" onClick={() => inspect(null)} />}
@@ -28,7 +31,7 @@ export default function Inspector() {
               </dl>
             </div>
             <footer className="flex gap-2 border-t border-slate-100 p-4">
-              {i.kind === "file" && <Btn primary icon="upload">Download</Btn>}
+              {i.kind === "file" && <Btn primary icon="download" onClick={() => void download(i)}>Download</Btn>}
               <Btn danger icon="trash" disabled={role === "VIEWER"} onClick={() => trash([i.id])}>Delete</Btn>
             </footer>
           </>

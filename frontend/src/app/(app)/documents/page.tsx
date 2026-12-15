@@ -1,13 +1,16 @@
 "use client";
 import { useState } from "react";
 import { glyph, Icon, input, StatusBadge, td, th } from "@/components/ui";
+import { useAuth } from "@/lib/auth";
 import { useKMS } from "@/lib/store";
 
 type Key = "name" | "size" | "owner" | "modified";
 const TYPES = ["All", "pdf", "docx", "xlsx", "pptx"];
 
 export default function Documents() {
-  const { items, role, inspect, update, trash } = useKMS();
+  const { items, inspect, trash, rename: renameItem, move: moveItems, download } = useKMS();
+  const { user } = useAuth();
+  const role = user?.role ?? "MEMBER";
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [type, setType] = useState("All");
@@ -20,12 +23,12 @@ export default function Documents() {
     .sort((a, b) => String(a[sort]).localeCompare(String(b[sort]), undefined, { numeric: true }));
   const where = (p: string | null) => items.find((i) => i.id === p)?.name ?? "Root";
   const close = (e: React.MouseEvent) => e.currentTarget.closest("details")?.removeAttribute("open");
-  const rename = (e: React.MouseEvent, id: string, cur: string) => { close(e); const n = window.prompt("Rename to", cur); if (n) update([id], { name: n }); };
+  const rename = (e: React.MouseEvent, id: string, cur: string) => { close(e); const n = window.prompt("Rename to", cur); const item = items.find((i) => i.id === id); if (n && item) renameItem(item, n); };
   const moveTo = (e: React.MouseEvent, id: string) => {
     close(e);
     const n = window.prompt("Move to folder (name, or Root)");
     const f = items.find((i) => i.kind === "folder" && i.name.toLowerCase() === n?.toLowerCase());
-    if (f) update([id], { parent: f.id }); else if (n?.toLowerCase() === "root") update([id], { parent: null });
+    if (f) moveItems([id], f.id); else if (n?.toLowerCase() === "root") moveItems([id], null);
   };
   const head = (k: Key, l: string) => <th className={th}><button onClick={() => setSort(k)} className={sort === k ? "text-blue-700" : ""}>{l}{sort === k ? " ↑" : ""}</button></th>;
   const icon = "grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100";
@@ -67,7 +70,7 @@ export default function Documents() {
                 <td className={td}>
                   <div className="flex justify-end gap-0.5">
                     <button className={icon} aria-label="Preview" title="Preview" onClick={() => inspect(d)}><Icon name="eye" /></button>
-                    <button className={icon} aria-label="Download" title="Download"><Icon name="download" /></button>
+                    <button className={icon} aria-label="Download" title="Download" onClick={() => void download(d)}><Icon name="download" /></button>
                     {can && (
                       <details className="relative">
                         <summary className={`${icon} cursor-pointer list-none`} aria-label="More actions"><Icon name="dots" /></summary>

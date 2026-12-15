@@ -1,10 +1,13 @@
 "use client";
 import { useState } from "react";
 import { Btn, glyph, PageHeader, td, th } from "@/components/ui";
+import { useAuth } from "@/lib/auth";
 import { useKMS } from "@/lib/store";
 
 export default function RecycleBin() {
-  const { items, role, restore, purge } = useKMS();
+  const { items, restore, purge } = useKMS();
+  const { user } = useAuth();
+  const role = user?.role ?? "MEMBER";
   const [sel, setSel] = useState<string[]>([]);
   const bin = items.filter((i) => i.deleted);
   const can = role === "OWNER" || role === "ADMIN" || role === "MEMBER";

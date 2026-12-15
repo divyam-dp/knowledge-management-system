@@ -1,14 +1,17 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Btn, glyph, Icon, StatusBadge } from "@/components/ui";
-import { MEMBERS } from "@/lib/data";
+import { apiRequest } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useKMS } from "@/lib/store";
-import { Item } from "@/lib/types";
+import { Item, Membership } from "@/lib/types";
 
 const COLS = "grid-cols-[32px_1fr_100px_110px] sm:grid-cols-[32px_1fr_120px_90px_110px_110px]";
 
 export default function Home() {
-  const { items, role, inspect, update, trash, add } = useKMS();
+  const { items, inspect, trash, createFolder, uploadFiles, rename: renameItem, move: moveItems, loading } = useKMS();
+  const { user, token } = useAuth();
+  const [memberCount, setMemberCount] = useState<number | null>(null);
   const [tab, setTab] = useState<"mine" | "shared">("mine");
   const [folder, setFolder] = useState<string | null>(null);
   const [view, setView] = useState<"list" | "grid">("list");
@@ -17,8 +20,25 @@ export default function Home() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tree, setTree] = useState(true);
   const [open, setOpen] = useState<string[]>(["f1"]);
-  const [loading] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const role = user?.role ?? "MEMBER";
+
+  useEffect(() => {
+    if (!token || !user?.organization_id) {
+      return;
+    }
+    let cancelled = false;
+    apiRequest<Membership[]>(`/organizations/${user.organization_id}/members/`, { token })
+      .then((data) => {
+        if (!cancelled) setMemberCount(Array.isArray(data) ? data.length : null);
+      })
+      .catch(() => {
+        if (!cancelled) setMemberCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user?.organization_id]);
 
   const live = items.filter((i) => !i.deleted);
   const rows = live.filter((i) => i.scope === tab && i.parent === folder);
@@ -37,25 +57,24 @@ export default function Home() {
   const go = (id: string | null) => { setFolder(id); setSel([]); };
   const move = (target: string | null, ids: string[]) => {
     const ok = ids.filter((x) => x !== target);
-    if (ok.length) update(ok, { parent: target, scope: "mine" });
+    if (ok.length) moveItems(ok, target);
   };
   const rename = () => {
     if (!one) return;
     const n = window.prompt("Rename to", one.name);
-    if (n) update([one.id], { name: n });
+    if (n) renameItem(one, n);
   };
   const newFolder = () => {
     const n = window.prompt("Folder name");
-    if (n) add({ id: `f${Date.now()}`, name: n, kind: "folder", parent: folder, scope: tab, owner: "You", modified: "Just now" });
+    if (n) createFolder(n, folder);
   };
   const upload = (fl: FileList | null) => {
-    Array.from(fl ?? []).forEach((f, n) =>
-      add({ id: `u${Date.now()}${n}`, name: f.name, kind: "file", ext: f.name.split(".").pop(), size: `${Math.ceil(f.size / 1024)} KB`, parent: folder, scope: tab, owner: "You", modified: "Just now", status: "Processing" }));
+    if (fl && fl.length) uploadFiles(fl, folder);
   };
   const paste = () => {
-    if (!clip) return;
-    if (clip.mode === "cut") { move(folder, clip.ids); setClip(null); return; }
-    items.filter((i) => clip.ids.includes(i.id)).forEach((i, n) => add({ ...i, id: `c${Date.now()}${n}`, name: `${i.name} (copy)`, parent: folder, scope: "mine" }));
+    if (!clip || clip.mode !== "cut") return;
+    move(folder, clip.ids);
+    setClip(null);
   };
 
   const renderTree = (parent: string | null, depth: number): React.ReactNode =>
@@ -78,7 +97,7 @@ export default function Home() {
     });
 
   const ab = "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm hover:bg-white/15 disabled:pointer-events-none disabled:opacity-40";
-  const stat = (n: number, l: string) => <div className="flex justify-between"><span>{l}</span><b className="font-medium text-slate-900">{n}</b></div>;
+  const stat = (n: number | string, l: string) => <div className="flex justify-between"><span>{l}</span><b className="font-medium text-slate-900">{n}</b></div>;
 
   return (
     <div className="mx-auto max-w-[1600px]" onClick={() => setMenu(null)} onContextMenu={() => setMenu(null)}>
@@ -117,7 +136,7 @@ export default function Home() {
           <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-slate-900 p-1.5 pl-4 text-sm text-white shadow-sm">
             <span className="mr-2 font-medium">{sel.length} selected</span>
             <button className={ab} disabled={!can} onClick={() => setClip({ ids: sel, mode: "cut" })}><Icon name="scissors" />Cut</button>
-            <button className={ab} onClick={() => setClip({ ids: sel, mode: "copy" })}><Icon name="copy" />Copy</button>
+            <button className={ab} disabled title="Copy is not supported by the backend yet" onClick={() => setClip({ ids: sel, mode: "copy" })}><Icon name="copy" />Copy</button>
             <select aria-label="Move to" disabled={!can} value="" onChange={(e) => move(e.target.value === "root" ? null : e.target.value, sel)} className={`${ab} bg-transparent [&>option]:text-slate-900`}>
               <option value="" disabled>Move to...</option>
               <option value="root">Root</option>
@@ -149,7 +168,7 @@ export default function Home() {
             <div className="mx-2 mt-4 space-y-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
               {stat(live.filter((i) => i.kind === "file").length, "Documents")}
               {stat(folders.length, "Folders")}
-              {stat(MEMBERS.length, "Members")}
+              {stat(memberCount ?? "—", "Members")}
               {stat(items.filter((i) => i.deleted).length, "In recycle bin")}
             </div>
           </div>
@@ -227,7 +246,7 @@ export default function Home() {
             ["Open", () => (one?.kind === "folder" ? go(one.id) : one && inspect(one)), true],
             ["Rename", rename, can],
             ["Cut", () => setClip({ ids: sel, mode: "cut" }), can],
-            ["Copy", () => setClip({ ids: sel, mode: "copy" }), true],
+            ["Copy", () => setClip({ ids: sel, mode: "copy" }), false],
             ["Details", () => one && inspect(one), true],
             ["Delete", () => { trash(sel); setSel([]); }, can],
           ].map(([l, fn, ok]) => (
