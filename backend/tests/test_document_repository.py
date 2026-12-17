@@ -108,7 +108,7 @@ async def test_get_documents_by_name_returns_matching_documents(collection_mock)
         {"_id": "doc-1", "name": "report.txt"},
         {"_id": "doc-2", "name": "report.txt"},
     ])
-    collection_mock.find.return_value = cursor
+    collection_mock.aggregate = AsyncMock(return_value=cursor)
 
     result = await repo.get_documents_by_name("report.txt")
 
@@ -116,28 +116,31 @@ async def test_get_documents_by_name_returns_matching_documents(collection_mock)
     assert result[0]["id"] == "doc-1"
     assert result[1]["id"] == "doc-2"
     assert "_id" not in result[0]
+    collection_mock.aggregate.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_get_documents_paginated_returns_items_and_total(collection_mock):
     cursor = MagicMock()
-    cursor.sort.return_value = cursor
-    cursor.skip.return_value = cursor
-    cursor.limit.return_value = cursor
     cursor.to_list = AsyncMock(return_value=[
-        {"_id": "doc-1", "name": "report.txt"},
+        {
+            "items": [{"id": "doc-1", "name": "report.txt"}],
+            "metadata": [{"total": 5}],
+        }
     ])
 
-    collection_mock.find.return_value = cursor
-    collection_mock.count_documents = AsyncMock(return_value=5)
+    collection_mock.aggregate = AsyncMock(return_value=cursor)
 
     result = await repo.get_documents_paginated(page=2, limit=2)
 
     assert result["total"] == 5
     assert len(result["items"]) == 1
     assert result["items"][0]["id"] == "doc-1"
-    cursor.skip.assert_called_once_with(2)
-    cursor.limit.assert_called_once_with(2)
+
+    pipeline = collection_mock.aggregate.call_args.args[0]
+    facet_items = pipeline[-1]["$facet"]["items"]
+    assert {"$skip": 2} in facet_items
+    assert {"$limit": 2} in facet_items
 
 
 @pytest.mark.asyncio

@@ -57,7 +57,25 @@ async def test_delete_document_rejects_non_owner_member(monkeypatch):
     monkeypatch.setattr(
         documents_endpoint,
         "get_document_by_id",
-        AsyncMock(return_value={"id": "doc-1", "owner_id": "other-user"}),
+        AsyncMock(
+            return_value={
+                "id": "doc-1",
+                "owner_id": "other-user",
+                "organization_id": "org-1",
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        permissions,
+        "get_membership",
+        AsyncMock(
+            return_value={"role": "member", "status": "active"}
+        ),
+    )
+    monkeypatch.setattr(
+        permissions,
+        "get_resource_permission",
+        AsyncMock(return_value=None),
     )
     soft_delete = AsyncMock()
     monkeypatch.setattr(
@@ -81,7 +99,20 @@ async def test_delete_document_records_deleted_by(monkeypatch):
     monkeypatch.setattr(
         documents_endpoint,
         "get_document_by_id",
-        AsyncMock(return_value={"id": "doc-1", "owner_id": "member-1"}),
+        AsyncMock(
+            return_value={
+                "id": "doc-1",
+                "owner_id": "member-1",
+                "organization_id": "org-1",
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        permissions,
+        "get_membership",
+        AsyncMock(
+            return_value={"role": "member", "status": "active"}
+        ),
     )
     soft_delete = AsyncMock(
         return_value={"id": "doc-1", "deleted_at": "now"},
@@ -155,12 +186,8 @@ async def test_viewer_cannot_create_folder(monkeypatch):
 async def test_document_queries_are_scoped_to_organization(monkeypatch):
     collection = MagicMock()
     cursor = MagicMock()
-    cursor.sort.return_value = cursor
-    cursor.skip.return_value = cursor
-    cursor.limit.return_value = cursor
     cursor.to_list = AsyncMock(return_value=[])
-    collection.find.return_value = cursor
-    collection.count_documents = AsyncMock(return_value=0)
+    collection.aggregate = AsyncMock(return_value=cursor)
 
     db = MagicMock()
     db.__getitem__.return_value = collection
@@ -172,8 +199,8 @@ async def test_document_queries_are_scoped_to_organization(monkeypatch):
         organization_id="org-1",
     )
 
-    query = collection.find.call_args.args[0]
-    assert query["organization_id"] == "org-1"
+    pipeline = collection.aggregate.call_args.args[0]
+    assert pipeline[0]["$match"]["organization_id"] == "org-1"
 
 
 @pytest.mark.asyncio
