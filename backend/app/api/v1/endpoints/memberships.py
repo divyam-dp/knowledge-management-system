@@ -32,15 +32,16 @@ class EmployeeTransferRequest(BaseModel):
     new_role: OrgRole
     employee_id: str | None = None
 
-
 @router.get("/")
 async def list_organization_members(
     organization_id: str,
+    search: str | None = None,
 ):
     try:
         return await get_memberships_by_organization(
             organization_id=organization_id,
             status=MembershipStatus.ACTIVE,
+            search=search,
         )
 
     except ValueError as exc:
@@ -48,7 +49,6 @@ async def list_organization_members(
             status_code=400,
             detail=str(exc),
         ) from exc
-
 
 @router.patch("/{user_id}/role")
 async def change_member_role(

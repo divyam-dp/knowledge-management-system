@@ -1,0 +1,236 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from pymongo import ASCENDING, ReturnDocument
+
+from app.db.mongodb import get_database
+
+COLLECTION_NAME = "resource_permissions"
+
+RESOURCE_TYPE_DOCUMENT = "document"
+
+DOCUMENT_PERMISSIONS = {
+    "admin",
+    "member",
+    "viewer",
+}
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+def _serialize_permission(
+    permission: dict | None,
+) -> dict | None:
+    if permission is None:
+        return None
+
+    result = permission.copy()
+    result["id"] = str(result.pop("_id"))
+
+    return result
+
+async def initialize_resource_permission_indexes() -> None:
+    """Initialize indexes for resource-level permissions."""
+
+    collection = get_database()[COLLECTION_NAME]
+
+    # One permission record per user per resource.
+    await collection.create_index(
+        [
+            ("resource_type", ASCENDING),
+            ("resource_id", ASCENDING),
+            ("user_id", ASCENDING),
+        ],
+        unique=True,
+        name="unique_resource_user_permission",
+    )
+
+    # Retrieve permissions granted to a user within an organization.
+    await collection.create_index(
+        [
+            ("organization_id", ASCENDING),
+            ("user_id", ASCENDING),
+        ],
+        name="organization_user_permissions",
+    )
+
+    # Retrieve all permissions associated with a resource.
+    await collection.create_index(
+        [
+            ("resource_type", ASCENDING),
+            ("resource_id", ASCENDING),
+        ],
+        name="resource_permissions_lookup",
+    )
+
+    # Optimize permission-aware document visibility lookups.
+    await collection.create_index(
+        [
+            ("resource_type", ASCENDING),
+            ("resource_id", ASCENDING),
+            ("organization_id", ASCENDING),
+            ("user_id", ASCENDING),
+        ],
+        name="document_acl_visibility_lookup",
+    )
+
+async def get_resource_permission(
+    resource_id: str,
+    user_id: str,
+    organization_id: str,
+    resource_type: str = RESOURCE_TYPE_DOCUMENT,
+) -> dict | None:
+    """Get one user's permission for a resource."""
+
+    collection = get_database()[COLLECTION_NAME]
+
+    permission = await collection.find_one(
+        {
+            "resource_type": resource_type,
+            "resource_id": resource_id,
+            "organization_id": organization_id,
+            "user_id": user_id,
+        }
+    )
+
+    return _serialize_permission(permission)
+
+async def get_resource_permissions(
+    resource_id: str,
+    organization_id: str,
+    resource_type: str = RESOURCE_TYPE_DOCUMENT,
+) -> list[dict]:
+    """List explicitly granted permissions for a resource within an organization."""
+
+    if not resource_id or not organization_id:
+        raise ValueError(
+            "Resource ID and organization ID cannot be empty."
+        )
+
+    collection = get_database()[COLLECTION_NAME]
+
+    cursor = collection.find(
+        {
+            "resource_type": resource_type,
+            "resource_id": resource_id,
+            "organization_id": organization_id,
+        }
+    )
+
+    permissions = await cursor.to_list(length=500)
+
+    return [
+        _serialize_permission(permission)
+        for permission in permissions
+    ]
+    
+async def get_user_resource_permissions(
+    user_id: str,
+    organization_id: str,
+    resource_type: str = RESOURCE_TYPE_DOCUMENT,
+) -> list[dict]:
+    """List a user's resource permissions within an organization."""
+
+    collection = get_database()[COLLECTION_NAME]
+
+    cursor = collection.find(
+        {
+            "user_id": user_id,
+            "organization_id": organization_id,
+            "resource_type": resource_type,
+        }
+    )
+
+    permissions = await cursor.to_list(length=500)
+
+    return [
+        _serialize_permission(permission)
+        for permission in permissions
+    ]
+
+async def upsert_resource_permission(
+    resource_id: str,
+    organization_id: str,
+    user_id: str,
+    permission: str,
+    granted_by: str,
+    resource_type: str = RESOURCE_TYPE_DOCUMENT,
+) -> dict:
+    """Create or update a user's permission for a resource."""
+
+    if permission not in DOCUMENT_PERMISSIONS:
+        raise ValueError("Invalid document permission.")
+
+    if not all(
+        [resource_id, organization_id, user_id, granted_by]
+    ):
+        raise ValueError("Permission identifiers cannot be empty.")
+
+    collection = get_database()[COLLECTION_NAME]
+    now = _utc_now()
+
+    result = await collection.find_one_and_update(
+        {
+            "resource_type": resource_type,
+            "resource_id": resource_id,
+            "organization_id": organization_id,
+            "user_id": user_id,
+        },
+        {
+            "$set": {
+                "organization_id": organization_id,
+                "permission": permission,
+                "granted_by": granted_by,
+                "updated_at": now,
+            },
+            "$setOnInsert": {
+                "_id": str(uuid4()),
+                "created_at": now,
+            },
+        },
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+    )
+
+    return _serialize_permission(result)
+
+async def revoke_resource_permission(
+    resource_id: str,
+    user_id: str,
+    organization_id: str,
+    resource_type: str = RESOURCE_TYPE_DOCUMENT,
+) -> bool:
+    """Revoke a user's explicit permission for a resource."""
+
+    collection = get_database()[COLLECTION_NAME]
+
+    result = await collection.delete_one(
+        {
+            "resource_type": resource_type,
+            "resource_id": resource_id,
+            "organization_id": organization_id,
+            "user_id": user_id,
+        }
+    )
+
+    return result.deleted_count == 1
+
+
+async def delete_resource_permissions_for_resource(
+    resource_id: str,
+    organization_id: str,
+    resource_type: str = RESOURCE_TYPE_DOCUMENT,
+) -> int:
+    """Delete every explicit permission record for a resource."""
+
+    collection = get_database()[COLLECTION_NAME]
+
+    result = await collection.delete_many(
+        {
+            "resource_type": resource_type,
+            "resource_id": resource_id,
+            "organization_id": organization_id,
+        }
+    )
+
+    return result.deleted_count

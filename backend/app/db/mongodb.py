@@ -96,7 +96,18 @@ async def connect_to_mongodb() -> None:
             "MongoDB organization join request indexes "
             "initialized successfully."
         )
+        
+        # 11. Initialize resource permission indexes.
+        from app.repositories.resource_permission_repository import (
+            initialize_resource_permission_indexes,
+        )
 
+        await initialize_resource_permission_indexes()
+        print(
+            "MongoDB resource permission indexes "
+            "initialized successfully."
+        )
+        
     except Exception:
         await client.close()
         client = None

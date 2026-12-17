@@ -1,4 +1,3 @@
-
 import logging
 from uuid import uuid4
 from pathlib import Path
@@ -19,8 +18,13 @@ from fastapi.responses import FileResponse
 from app.core.dependencies import get_current_user
 from app.core.permissions import (
     ensure_can_manage_document,
+    ensure_can_delete_document,
+    ensure_can_restore_document,
     ensure_can_permanently_delete,
+    ensure_can_read_document,
     ensure_can_write,
+    ensure_can_share_document,
+    ensure_can_manage_document_permissions,
 )
 
 from app.schemas.documents import (
@@ -55,12 +59,33 @@ from app.repositories.document_repository import (
     permanently_delete_document as permanently_delete_document_repository,
 )
 
-from app.repositories.folder_repository import get_folder_by_id
-from app.repositories.processing_job_repository import create_processing_job
 from app.repositories.document_chunk_repository import (
     delete_document_chunks,
     get_document_chunks,
 )
+
+from app.repositories.folder_repository import get_folder_by_id
+from app.repositories.processing_job_repository import create_processing_job
+
+from app.repositories.resource_permission_repository import (
+    get_resource_permission,
+    get_resource_permissions,
+    upsert_resource_permission,
+    revoke_resource_permission,
+)
+
+from app.schemas.resource_permissions import (
+    DocumentPermissionGrantRequest,
+    DocumentPermissionResponse,
+    DocumentPermissionListResponse,
+)
+
+from app.repositories.organizations_member_repository import (
+    get_membership,
+)
+
+from app.repositories.user_repository import get_user_by_id
+from app.schemas.users import UserStatus
 
 logger = logging.getLogger(__name__)
 
@@ -194,8 +219,6 @@ async def upload_documents(
     finally:
         await file.close()
 
-
-
 # 2. LIST ACTIVE DOCUMENTS
 @router.get(
     "/",
@@ -211,6 +234,8 @@ async def list_documents(
         page,
         limit,
         organization_id=current_user["organization_id"],
+        user_id=current_user["id"],
+        user_role=current_user["role"],
     )
 
     total_pages = ceil(result["total"] / limit)
@@ -238,6 +263,8 @@ async def get_documents_by_filename(
     documents = await get_documents_by_name(
         name,
         organization_id=current_user["organization_id"],
+        user_id=current_user["id"],
+        user_role=current_user["role"],
     )
 
     if not documents:
@@ -262,7 +289,9 @@ async def list_deleted_documents(
         page,
         limit,
         organization_id=current_user["organization_id"],
-    )
+        user_id=current_user["id"],
+        user_role=current_user["role"],
+)
 
     total_pages = ceil(result["total"] / limit)
 
@@ -288,6 +317,8 @@ async def get_deleted_documents_by_filename(
     documents = await get_deleted_documents_by_name(
         name,
         organization_id=current_user["organization_id"],
+        user_id=current_user["id"],
+        user_role=current_user["role"],
     )
 
     if not documents:
@@ -310,6 +341,8 @@ async def get_deleted_document_details(
     document = await get_deleted_document_by_id(
         document_id,
         organization_id=current_user["organization_id"],
+        user_id=current_user["id"],
+        user_role=current_user["role"],
     )
 
     if document is None:
@@ -317,6 +350,8 @@ async def get_deleted_document_details(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Deleted document not found in bin",
         )
+
+    await ensure_can_read_document(current_user, document)
 
     return document
 
@@ -340,7 +375,9 @@ async def get_document_processing_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found",
         )
-
+        
+    await ensure_can_read_document(current_user, document)
+    
     # Retrieve stored chunks.
     chunks = await get_document_chunks(document_id)
 
@@ -362,6 +399,8 @@ async def download_document_by_name(
     documents = await get_documents_by_name(
         name,
         organization_id=current_user["organization_id"],
+        user_id=current_user["id"],
+        user_role=current_user["role"],
     )
 
     if not documents:
@@ -398,6 +437,8 @@ async def download_document_by_name(
         )
 
     document = documents[0]
+    
+    await ensure_can_read_document(current_user, document)
 
     stored_path = document.get("storage_path")
 
@@ -448,6 +489,7 @@ async def download_document_by_id(
         document_id,
         organization_id=current_user["organization_id"],
     )
+    
 
     if document is None or document.get("is_deleted", False):
         raise HTTPException(
@@ -455,6 +497,8 @@ async def download_document_by_id(
             detail="Document not found",
         )
 
+    await ensure_can_read_document(current_user, document)
+    
     stored_path = document.get("storage_path")
 
     if not stored_path:
@@ -507,7 +551,9 @@ async def rename_document_by_filename(
     # Find the active document using its current filename.
     documents = await get_documents_by_name(
         name,
-        organization_id=organization_id,
+        organization_id=current_user["organization_id"],
+        user_id=current_user["id"],
+        user_role=current_user["role"],
     )
 
     if not documents:
@@ -528,7 +574,7 @@ async def rename_document_by_filename(
 
     document = documents[0]
 
-    ensure_can_manage_document(current_user, document)
+    await ensure_can_manage_document(current_user, document)
 
     document_id = document["id"]
 
@@ -591,7 +637,7 @@ async def delete_document(
             detail="Active document not found",
         )
 
-    ensure_can_manage_document(current_user, document)
+    await ensure_can_delete_document(current_user, document)
 
     deleted_document = await soft_delete_document(
         document_id,
@@ -624,7 +670,9 @@ async def restore_document_from_bin_by_name(
 
     documents = await get_deleted_documents_by_name(
         name,
-        organization_id=organization_id,
+        organization_id=current_user["organization_id"],
+        user_id=current_user["id"],
+        user_role=current_user["role"],
     )
 
     if not documents:
@@ -654,7 +702,7 @@ async def restore_document_from_bin_by_name(
 
     document = documents[0]
 
-    ensure_can_manage_document(current_user, document)
+    await ensure_can_restore_document(current_user, document)
 
     result = await restore_document_repository(
         document["id"],
@@ -701,12 +749,13 @@ async def permanently_delete_document_from_bin(
     current_user: dict = Depends(get_current_user),
 ):
     ensure_can_permanently_delete(current_user)
-
     organization_id = current_user["organization_id"]
 
     documents = await get_deleted_documents_by_name(
         name,
-        organization_id=organization_id,
+        organization_id=current_user["organization_id"],
+        user_id=current_user["id"],
+        user_role=current_user["role"],
     )
 
     if not documents:
@@ -787,7 +836,7 @@ async def move_existing_document(
             detail="Active document not found",
         )
 
-    ensure_can_manage_document(current_user, document)
+    await ensure_can_manage_document(current_user, document)
 
     destination_folder_id = request.folder_id
     current_folder_id = document.get("folder_id")
@@ -835,3 +884,171 @@ async def move_existing_document(
         )
 
     return updated_document
+
+
+# 12. GRANT OR UPDATE DOCUMENT PERMISSION
+@router.post(
+    "/{document_id}/permissions",
+    response_model=DocumentPermissionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def grant_document_permission(
+    document_id: str,
+    request: DocumentPermissionGrantRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    organization_id = current_user["organization_id"]
+    target_user_id = request.user_id
+
+    # 1. Retrieve the active document.
+    document = await get_document_by_id(
+        document_id,
+        organization_id=organization_id,
+    )
+
+    if document is None or document.get("is_deleted", False):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active document not found.",
+        )
+
+    # 2. Authorize the grant operation.
+    await ensure_can_share_document(
+        current_user,
+        document,
+        request.permission,
+    )
+
+    # 3. Prevent users from granting permissions to themselves.
+    if target_user_id == current_user["id"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot grant document permissions to yourself.",
+        )
+
+    # 4. Verify that the target user belongs to this organization.
+    membership = await get_membership(
+        organization_id=organization_id,
+        user_id=target_user_id,
+        active_only=True,
+    )
+
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target user is not an active member of this organization.",
+        )
+
+    # 5. Verify that the target user account is active.
+    target_user = await get_user_by_id(target_user_id)
+
+    if (
+        target_user is None
+        or target_user.get("status") != UserStatus.ACTIVE.value
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Target user account is not active.",
+        )
+
+    # 6. Create or update the permission record.
+    permission_record = await upsert_resource_permission(
+        resource_id=document_id,
+        organization_id=organization_id,
+        user_id=target_user_id,
+        permission=request.permission,
+        granted_by=current_user["id"],
+    )
+
+    return permission_record
+
+
+# 13. LIST DOCUMENT PERMISSIONS
+@router.get(
+    "/{document_id}/permissions",
+    response_model=DocumentPermissionListResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def list_document_permissions(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    organization_id = current_user["organization_id"]
+
+    # 1. Retrieve the document.
+    document = await get_document_by_id(
+        document_id,
+        organization_id=organization_id,
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    # 2. Verify permission-management access.
+    await ensure_can_manage_document_permissions(
+        current_user,
+        document,
+    )
+
+    # 3. Retrieve explicit document ACL records.
+    permissions = await get_resource_permissions(
+        resource_id=document_id,
+        organization_id=organization_id,
+    )
+
+    return {
+        "items": permissions,
+    }
+
+
+# 14. REVOKE DOCUMENT PERMISSION
+@router.delete(
+    "/{document_id}/permissions/{user_id}",
+    status_code=status.HTTP_200_OK,
+)
+async def revoke_document_permission(
+    document_id: str,
+    user_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    organization_id = current_user["organization_id"]
+
+    # 1. Retrieve the document.
+    document = await get_document_by_id(
+        document_id,
+        organization_id=organization_id,
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    # 2. Verify permission-management access.
+    await ensure_can_manage_document_permissions(
+        current_user,
+        document,
+    )
+
+    # 3. Revoke the target user's explicit permission.
+    revoked = await revoke_resource_permission(
+        resource_id=document_id,
+        user_id=user_id,
+        organization_id=organization_id,
+    )
+
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document permission not found.",
+        )
+
+    return {
+        "message": "Document permission revoked successfully.",
+        "document_id": document_id,
+        "user_id": user_id,
+    }

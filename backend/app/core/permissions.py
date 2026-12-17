@@ -3,6 +3,12 @@ from fastapi import Depends, HTTPException, status
 from app.core.dependencies import get_current_user
 from app.schemas.organizations import OrgRole
 
+from app.repositories.organizations_member_repository import get_membership
+from app.repositories.resource_permission_repository import (
+    get_resource_permission,
+)
+from app.schemas.organizations import MembershipStatus
+
 ADMIN_ROLES = {OrgRole.OWNER.value, OrgRole.ADMIN.value}
 WRITE_ROLES = ADMIN_ROLES | {OrgRole.MEMBER.value}
 
@@ -40,15 +46,6 @@ def ensure_can_write(current_user: dict) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have permission to perform this action.",
         )
-
-
-def ensure_can_manage_document(current_user: dict, document: dict) -> None:
-    if not can_manage_owned_resource(current_user, document):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You do not have permission to modify this document.",
-        )
-
 
 def ensure_can_manage_folder(current_user: dict, folder: dict) -> None:
     if not can_manage_owned_resource(current_user, folder):
@@ -108,3 +105,173 @@ async def require_current_organization(
         )
 
     return current_user
+
+async def get_document_access_level(
+    current_user: dict,
+    document: dict,
+) -> str | None:
+    """Resolve the user's effective document access level."""
+
+    user_id = current_user.get("id")
+    organization_id = document.get("organization_id")
+
+    if not user_id or not organization_id:
+        return None
+
+    if current_user.get("organization_id") != organization_id:
+        return None
+
+    membership = await get_membership(
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+
+    if (
+        membership is None
+        or membership.get("status") != MembershipStatus.ACTIVE.value
+    ):
+        return None
+
+    role = membership.get("role")
+
+    if role not in {
+        OrgRole.OWNER.value,
+        OrgRole.ADMIN.value,
+        OrgRole.MEMBER.value,
+        OrgRole.VIEWER.value,
+    }:
+        return None
+
+    # Organization owner and admin have full access.
+    if role in ADMIN_ROLES:
+        return role
+
+    # Resource ownership.
+    if (
+        document.get("owner_id") == user_id
+        or document.get("created_by") == user_id
+        or document.get("uploaded_by") == user_id
+    ):
+        return "owner"
+
+    resource_id = document.get("id") or document.get("_id")
+
+    if not resource_id:
+        return None
+
+    permission_record = await get_resource_permission(
+        resource_id=resource_id,
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+
+    if permission_record is None:
+        return None
+
+    permission = permission_record.get("permission")
+
+    if permission not in {"admin", "member", "viewer"}:
+        return None
+
+    return permission
+
+async def ensure_can_read_document(
+    current_user: dict,
+    document: dict,
+) -> None:
+    access_level = await get_document_access_level(
+        current_user,
+        document,
+    )
+
+    if access_level not in {"owner", "admin", "member", "viewer"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this document.",
+        )
+
+
+async def ensure_can_manage_document(
+    current_user: dict,
+    document: dict,
+) -> None:
+    access_level = await get_document_access_level(
+        current_user,
+        document,
+    )
+
+    if access_level not in {"owner", "admin", "member"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to edit this document.",
+        )
+
+
+async def ensure_can_delete_document(
+    current_user: dict,
+    document: dict,
+) -> None:
+    access_level = await get_document_access_level(
+        current_user,
+        document,
+    )
+
+    if access_level not in {"owner", "admin"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the document owner or an authorized admin can delete this document.",
+        )
+
+
+async def ensure_can_restore_document(
+    current_user: dict,
+    document: dict,
+) -> None:
+    access_level = await get_document_access_level(
+        current_user,
+        document,
+    )
+
+    if access_level not in {"owner", "admin"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the document owner or an authorized admin can restore this document.",
+        )
+
+async def ensure_can_share_document(
+    current_user: dict,
+    document: dict,
+    target_permission: str,
+) -> None:
+    access_level = await get_document_access_level(
+        current_user,
+        document,
+    )
+
+    allowed_grants = {
+        "owner": {"admin", "member", "viewer"},
+        "admin": {"admin", "member", "viewer"},
+    }
+
+    if target_permission not in allowed_grants.get(access_level, set()):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to grant this document permission.",
+        )
+        
+async def ensure_can_manage_document_permissions(
+    current_user: dict,
+    document: dict,
+) -> None:
+    """Allow only document owners and resource admins to manage document ACLs."""
+
+    access_level = await get_document_access_level(
+        current_user,
+        document,
+    )
+
+    if access_level not in {"owner", "admin"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to manage document permissions.",
+        )

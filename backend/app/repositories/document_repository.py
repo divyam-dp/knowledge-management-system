@@ -2,6 +2,9 @@
 from datetime import datetime, timezone, timedelta
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from app.db.mongodb import get_database
+from app.repositories.resource_permission_repository import (
+    delete_resource_permissions_for_resource,
+)
 from app.storage.local_storage import delete_file
 
 COLLECTION_NAME = "documents"
@@ -34,6 +37,85 @@ async def initialize_document_indexes() -> None:
     await collection.create_index(
         [("is_deleted", ASCENDING), ("created_at", DESCENDING)]
     )
+
+
+def _document_visibility_stages(
+    user_id: str | None,
+    user_role: str | None,
+) -> list[dict]:
+    """
+    Restrict documents to those visible to the current user.
+
+    Organization owner/admin can see every document in the
+    organization. Other users must own the document or have
+    an explicit resource_permissions record.
+    """
+
+    if user_role in {"owner", "admin"}:
+        return []
+
+    # Fail closed if identity information is missing.
+    if not user_id:
+        return [{"$match": {"_id": {"$exists": False}}}]
+
+    return [
+        {
+            "$lookup": {
+                "from": "resource_permissions",
+                "let": {
+                    "document_id": "$_id",
+                    "document_org_id": "$organization_id",
+                },
+                "pipeline": [
+                    {
+                        "$match": {
+                            "$expr": {
+                                "$and": [
+                                    {
+                                        "$eq": [
+                                            "$resource_type",
+                                            "document",
+                                        ]
+                                    },
+                                    {
+                                        "$eq": [
+                                            "$resource_id",
+                                            "$$document_id",
+                                        ]
+                                    },
+                                    {
+                                        "$eq": [
+                                            "$organization_id",
+                                            "$$document_org_id",
+                                        ]
+                                    },
+                                    {
+                                        "$eq": [
+                                            "$user_id",
+                                            user_id,
+                                        ]
+                                    },
+                                ]
+                            }
+                        }
+                    },
+                    {"$limit": 1},
+                ],
+                "as": "_user_permissions",
+            }
+        },
+        {
+            "$match": {
+                "$or": [
+                    {"owner_id": user_id},
+                    {"created_by": user_id},
+                    {"uploaded_by": user_id},
+                    {"_user_permissions.0": {"$exists": True}},
+                ]
+            }
+        },
+        {"$unset": "_user_permissions"},
+    ]
 
 
 async def document_name_exists(
@@ -132,11 +214,12 @@ async def get_document_by_id(
 async def get_documents_by_name(
     filename: str,
     organization_id: str | None = None,
+    user_id: str | None = None,
+    user_role: str | None = None,
 ) -> list[dict]:
-    """Retrieve active documents matching an exact filename."""
+    """Retrieve visible active documents matching an exact filename."""
 
-    db = get_database()
-    collection = db[COLLECTION_NAME]
+    collection = get_database()[COLLECTION_NAME]
 
     query = {
         "name": filename,
@@ -149,8 +232,14 @@ async def get_documents_by_name(
     if organization_id is not None:
         query["organization_id"] = organization_id
 
-    cursor = collection.find(query)
+    pipeline = [
+        {"$match": query},
+        *_document_visibility_stages(user_id, user_role),
+        {"$sort": {"created_at": DESCENDING, "_id": DESCENDING}},
+        {"$limit": 100},
+    ]
 
+    cursor = await collection.aggregate(pipeline)
     documents = await cursor.to_list(length=100)
 
     for document in documents:
@@ -163,11 +252,12 @@ async def get_documents_paginated(
     page: int,
     limit: int,
     organization_id: str | None = None,
+    user_id: str | None = None,
+    user_role: str | None = None,
 ) -> dict:
-    """Retrieve a paginated list of active documents."""
+    """Retrieve a paginated list of documents visible to the user."""
 
-    db = get_database()
-    collection = db[COLLECTION_NAME]
+    collection = get_database()[COLLECTION_NAME]
 
     query = {
         "$or": [
@@ -181,26 +271,42 @@ async def get_documents_paginated(
 
     skip = (page - 1) * limit
 
-    total = await collection.count_documents(query)
+    pipeline = [
+        {"$match": query},
+        *_document_visibility_stages(user_id, user_role),
+        {
+            "$facet": {
+                "items": [
+                    {
+                        "$sort": {
+                            "created_at": DESCENDING,
+                            "_id": DESCENDING,
+                        }
+                    },
+                    {"$skip": skip},
+                    {"$limit": limit},
+                    {"$addFields": {"id": "$_id"}},
+                    {"$project": {"_id": 0}},
+                ],
+                "metadata": [
+                    {"$count": "total"},
+                ],
+            }
+        },
+    ]
 
-    cursor = (
-        collection.find(query)
-        .sort([
-            ("created_at", DESCENDING),
-            ("_id", DESCENDING),
-        ])
-        .skip(skip)
-        .limit(limit)
-    )
+    cursor = await collection.aggregate(pipeline)
+    result = await cursor.to_list(length=1)
 
-    documents = await cursor.to_list(length=limit)
+    if not result:
+        return {"items": [], "total": 0}
 
-    for document in documents:
-        document["id"] = document.pop("_id")
+    facet_result = result[0]
+    metadata = facet_result.get("metadata", [])
 
     return {
-        "items": documents,
-        "total": total,
+        "items": facet_result.get("items", []),
+        "total": metadata[0]["total"] if metadata else 0,
     }
 
 async def rename_document(
@@ -311,99 +417,119 @@ async def soft_delete_document(
     return deleted_document
 
 
+
 async def get_deleted_documents_paginated(
     page: int,
     limit: int,
-    organization_id: str | None = None,
+    organization_id: str,
+    user_id: str | None = None,
+    user_role: str | None = None,
 ) -> dict:
-    """Retrieve deleted documents with pagination."""
+    """Retrieve deleted documents visible to the current user."""
 
-    db = get_database()
-    collection = db[COLLECTION_NAME]
+    collection = get_database()[COLLECTION_NAME]
 
-    query = {"is_deleted": True}
-
-    if organization_id is not None:
-        query["organization_id"] = organization_id
+    query = {
+        "is_deleted": True,
+        "organization_id": organization_id,
+    }
 
     skip = (page - 1) * limit
 
-    total = await collection.count_documents(query)
+    pipeline = [
+        {"$match": query},
+        *_document_visibility_stages(user_id, user_role),
+        {
+            "$facet": {
+                "items": [
+                    {
+                        "$sort": {
+                            "deleted_at": DESCENDING,
+                            "_id": DESCENDING,
+                        }
+                    },
+                    {"$skip": skip},
+                    {"$limit": limit},
+                    {"$addFields": {"id": "$_id"}},
+                    {"$project": {"_id": 0}},
+                ],
+                "metadata": [{"$count": "total"}],
+            }
+        },
+    ]
 
-    cursor = (
-        collection.find(query)
-        .sort([
-            ("deleted_at", DESCENDING),
-            ("_id", DESCENDING),
-        ])
-        .skip(skip)
-        .limit(limit)
-    )
+    cursor = await collection.aggregate(pipeline)
+    result = await cursor.to_list(length=1)
 
-    documents = await cursor.to_list(length=limit)
+    if not result:
+        return {"items": [], "total": 0}
 
-    for document in documents:
-        document["id"] = document.pop("_id")
+    facet_result = result[0]
+    metadata = facet_result.get("metadata", [])
 
     return {
-        "items": documents,
-        "total": total,
+        "items": facet_result.get("items", []),
+        "total": metadata[0]["total"] if metadata else 0,
     }
 
 
 async def get_deleted_documents_by_name(
     filename: str,
-    organization_id: str | None = None,
+    organization_id: str,
+    user_id: str | None = None,
+    user_role: str | None = None,
 ) -> list[dict]:
-    """Find deleted documents by exact filename."""
+    """Find deleted documents visible to the user by exact filename."""
 
-    db = get_database()
-    collection = db[COLLECTION_NAME]
+    collection = get_database()[COLLECTION_NAME]
 
     query = {
         "name": filename,
         "is_deleted": True,
+        "organization_id": organization_id,
     }
 
-    if organization_id is not None:
-        query["organization_id"] = organization_id
+    pipeline = [
+        {"$match": query},
+        *_document_visibility_stages(user_id, user_role),
+        {"$sort": {"deleted_at": DESCENDING, "_id": DESCENDING}},
+        {"$limit": 100},
+        {"$addFields": {"id": "$_id"}},
+        {"$project": {"_id": 0}},
+    ]
 
-    cursor = collection.find(query).sort("deleted_at", DESCENDING)
-
-    documents = await cursor.to_list(length=100)
-
-    for document in documents:
-        document["id"] = document.pop("_id")
-
-    return documents
+    cursor = await collection.aggregate(pipeline)
+    return await cursor.to_list(length=100)
 
 
 async def get_deleted_document_by_id(
     document_id: str,
-    organization_id: str | None = None,
+    organization_id: str,
+    user_id: str | None = None,
+    user_role: str | None = None,
 ) -> dict | None:
-    """Retrieve a deleted document using its UUID."""
+    """Retrieve a deleted document only if visible to the current user."""
 
-    db = get_database()
-    collection = db[COLLECTION_NAME]
+    collection = get_database()[COLLECTION_NAME]
 
     query = {
         "_id": document_id,
         "is_deleted": True,
+        "organization_id": organization_id,
     }
 
-    if organization_id is not None:
-        query["organization_id"] = organization_id
+    pipeline = [
+        {"$match": query},
+        *_document_visibility_stages(user_id, user_role),
+        {"$limit": 1},
+        {"$addFields": {"id": "$_id"}},
+        {"$project": {"_id": 0}},
+    ]
 
-    document = await collection.find_one(query)
+    cursor = await collection.aggregate(pipeline)
+    documents = await cursor.to_list(length=1)
 
-    if document is None:
-        return None
-
-    document["id"] = document.pop("_id")
-
-    return document
-
+    return documents[0] if documents else None
 
 async def restore_document(
     document_id: str,
@@ -619,6 +745,11 @@ async def permanently_delete_document(
 
     if result.deleted_count == 0:
         return {"status": "conflict"}
+
+    await delete_resource_permissions_for_resource(
+        resource_id=document_id,
+        organization_id=organization_id or document["organization_id"],
+    )
 
     return {
         "status": "deleted",

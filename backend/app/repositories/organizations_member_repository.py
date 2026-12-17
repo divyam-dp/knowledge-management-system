@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -265,20 +266,31 @@ async def reactivate_membership(
 
     return _serialize_membership(membership)
 
+
 async def get_membership(
     organization_id: str,
     user_id: str,
+    active_only: bool = False,
 ) -> dict | None:
-    """Retrieve a user's membership in a specific organization."""
+    """Retrieve a user's membership in a specific organization.
+
+    Args:
+        organization_id: Organization identifier.
+        user_id: User identifier.
+        active_only: If True, return only active memberships.
+    """
 
     collection = get_database()[COLLECTION_NAME]
 
-    membership = await collection.find_one(
-        {
-            "organization_id": organization_id,
-            "user_id": user_id,
-        }
-    )
+    query = {
+        "organization_id": organization_id,
+        "user_id": user_id,
+    }
+
+    if active_only:
+        query["status"] = MembershipStatus.ACTIVE.value
+
+    membership = await collection.find_one(query)
 
     return _serialize_membership(membership)
 
@@ -296,28 +308,69 @@ async def get_active_membership_by_user(user_id: str) -> dict | None:
 
     return _serialize_membership(membership)
 
-
 async def get_memberships_by_organization(
     organization_id: str,
     status: MembershipStatus | None = None,
+    search: str | None = None,
 ) -> list[dict]:
-    """Retrieve memberships belonging to an organization."""
+    """Retrieve organization memberships enriched with active user profiles."""
 
-    collection = get_database()[COLLECTION_NAME]
+    db = get_database()
+
+    memberships_collection = db[COLLECTION_NAME]
+    users_collection = db[USERS_COLLECTION]
 
     query = {"organization_id": organization_id}
 
     if status is not None:
         query["status"] = status.value
 
-    cursor = collection.find(query).sort("created_at", ASCENDING)
-
+    cursor = memberships_collection.find(query).sort("created_at", ASCENDING)
     memberships = await cursor.to_list(length=None)
 
-    return [
-        _serialize_membership(membership)
-        for membership in memberships
-    ]
+    if not memberships:
+        return []
+
+    user_ids = [membership["user_id"] for membership in memberships]
+
+    user_query = {
+        "_id": {"$in": user_ids},
+        "status": "active",
+    }
+
+    search_term = (search or "").strip()
+
+    if search_term:
+        escaped_search = re.escape(search_term)
+        user_query["$or"] = [
+            {"email": {"$regex": escaped_search, "$options": "i"}},
+            {"full_name": {"$regex": escaped_search, "$options": "i"}},
+        ]
+
+    users_cursor = users_collection.find(user_query)
+    users = await users_cursor.to_list(length=None)
+
+    users_by_id = {
+        user["_id"]: user
+        for user in users
+    }
+
+    result = []
+
+    for membership in memberships:
+        user = users_by_id.get(membership["user_id"])
+
+        if not user:
+            continue
+
+        enriched_membership = _serialize_membership(membership)
+
+        enriched_membership["email"] = user.get("email")
+        enriched_membership["full_name"] = user.get("full_name")
+
+        result.append(enriched_membership)
+
+    return result
 
 async def get_user_membership_history(user_id: str) -> list[dict]:
     """Retrieve all current and historical memberships for a user."""

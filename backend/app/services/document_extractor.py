@@ -4,7 +4,6 @@ from pathlib import Path
 from docx import Document
 from pypdf import PdfReader
 
-
 def extract_pdf_text(file_path: Path) -> str:
     # Extract text from all PDF pages.
     reader = PdfReader(str(file_path))
@@ -17,7 +16,6 @@ def extract_pdf_text(file_path: Path) -> str:
             pages.append(page_text)
 
     return "\n\n".join(pages)
-
 
 def extract_docx_text(file_path: Path) -> str:
     # Extract text from DOCX paragraphs and tables.
@@ -42,14 +40,12 @@ def extract_docx_text(file_path: Path) -> str:
 
     return "\n\n".join(content)
 
-
 def extract_txt_text(file_path: Path) -> str:
     # Read plain text files with UTF-8 encoding.
     return file_path.read_text(
         encoding="utf-8-sig",
         errors="replace",
     )
-
 
 def extract_text(file_path: str) -> str:
     # Validate the file path before extraction.
@@ -87,7 +83,6 @@ def extract_text(file_path: str) -> str:
         )
 
     return extracted_text
-
 
 def extract_text_structure(file_path: str) -> list[dict]:
     # Validate the document path.
