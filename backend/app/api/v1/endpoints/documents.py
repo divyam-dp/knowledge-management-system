@@ -379,7 +379,10 @@ async def get_document_processing_status(
     await ensure_can_read_document(current_user, document)
     
     # Retrieve stored chunks.
-    chunks = await get_document_chunks(document_id)
+    chunks = await get_document_chunks(
+        document_id,
+        organization_id=current_user["organization_id"],
+    )
 
     return {
         "document_id": document_id,
@@ -805,7 +808,10 @@ async def permanently_delete_document_from_bin(
             detail="Document is being modified. Please retry.",
         )
 
-    await delete_document_chunks(documents[0]["id"])
+    await delete_document_chunks(
+        documents[0]["id"],
+        organization_id=organization_id,
+    )
 
     return {
         "message": "Document permanently deleted successfully",

@@ -18,6 +18,10 @@ from app.repositories.processing_job_repository import (
 from app.repositories.document_repository import get_document_by_id
 from app.repositories.document_chunk_repository import replace_document_chunks
 from app.services.document_extractor import extract_text_structure
+from app.services.embedding_service import (
+    EMBEDDING_DIMENSION,
+    encode_documents,
+)
 from app.services.text_chunker import structure_aware_chunk
 
 logger = logging.getLogger(__name__)
@@ -52,6 +56,13 @@ async def process_document(document_id: str) -> dict:
 
     if not document:
         raise ValueError(f"Document not found: {document_id}")
+
+    organization_id = document.get("organization_id")
+
+    if not organization_id:
+        raise ValueError(
+            "Document organization ID is missing."
+        )
 
     filename = document.get("name", "Unknown document")
     storage_path = document.get("storage_path")
@@ -92,10 +103,40 @@ async def process_document(document_id: str) -> dict:
         len(chunks),
     )
 
+    texts = [chunk["content"] for chunk in chunks]
+
+    embeddings = await asyncio.to_thread(encode_documents, texts)
+
+    if len(embeddings) != len(chunks):
+        raise RuntimeError(
+            f"Embedding count mismatch: generated {len(chunks)} chunks, "
+            f"encoded {len(embeddings)} embeddings."
+        )
+
+    if any(
+        len(embedding) != EMBEDDING_DIMENSION
+        for embedding in embeddings
+    ):
+        raise RuntimeError(
+            "Generated embedding dimension does not match "
+            f"{EMBEDDING_DIMENSION}."
+        )
+
+    embedded_chunks = [
+        {**chunk, "embedding": embedding}
+        for chunk, embedding in zip(chunks, embeddings)
+    ]
+
+    logger.info(
+        "DOCUMENT EMBEDDING | SUCCESS | %s | EMBEDDINGS: %s",
+        filename,
+        len(embeddings),
+    )
+
     stored_count = await replace_document_chunks(
         document_id=document_id,
-        chunks=chunks,
-        organization_id=document.get("organization_id"),
+        chunks=embedded_chunks,
+        organization_id=organization_id,
         uploader_id=(
             document.get("uploaded_by")
             or document.get("owner_id")

@@ -164,8 +164,10 @@ async def get_user_resource_permissions_for_resources(
             "User ID, organization ID, and resource type cannot be empty."
         )
 
-    if any(not isinstance(resource_id, str) or not resource_id.strip()
-           for resource_id in resource_ids):
+    if any(
+        not isinstance(resource_id, str) or not resource_id.strip()
+        for resource_id in resource_ids
+    ):
         raise ValueError("Resource IDs must contain non-empty strings.")
 
     unique_resource_ids = list(dict.fromkeys(resource_ids))
