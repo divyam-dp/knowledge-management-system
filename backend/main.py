@@ -17,17 +17,17 @@ logging.basicConfig(level=logging.INFO,
 async def lifespan(app: FastAPI):
     #Establish MongoDB Connection during startup
     await connect_to_mongodb()
-    yield
-    await close_mongodb_connection()
+    try:
+        yield
+    finally:
+        await close_mongodb_connection()
     
 app = FastAPI(
     title=settings.APP_NAME,
-    description="An original knowledge and =documentation respository API",
+    description="An organizational knowledge and document management API",
     version="0.1.0",
     lifespan=lifespan,
 )
-
-
 
 @app.get("/")
 def root():
@@ -58,4 +58,7 @@ app.add_middleware(
     ],
 )
 
-app.include_router(api_router)
+app.include_router(
+    api_router,
+    prefix="/api/v1",
+)
