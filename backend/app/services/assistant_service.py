@@ -95,6 +95,8 @@ async def ask_assistant(
         if not document_id:
             continue
 
+        document_id = str(document_id)
+
         if document_id not in document_access_cache:
             document = await get_document_by_id(
                 document_id=document_id,
@@ -175,6 +177,12 @@ async def ask_assistant(
     try:
         client = get_groq_client()
 
+        logger.info(
+            "RAG | GROQ GENERATION STARTED | USER: %s | SOURCES: %s",
+            user_id,
+            len(sources),
+        )
+
         response = await client.chat.completions.create(
             model=settings.GROQ_MODEL,
             messages=[
@@ -197,11 +205,6 @@ async def ask_assistant(
         )
 
         answer = response.choices[0].message.content
-        logger.info(
-            "RAG | GROQ GENERATION STARTED | USER: %s | SOURCES: %s",
-            user_id,
-            len(sources),
-        )
 
         if not answer:
             raise RuntimeError("Groq returned an empty response.")

@@ -6,6 +6,7 @@ from app.schemas.organizations import OrgRole
 from app.repositories.organizations_member_repository import get_membership
 from app.repositories.resource_permission_repository import (
     get_resource_permission,
+    get_user_resource_permissions_for_resources,
 )
 from app.schemas.organizations import MembershipStatus
 
@@ -142,11 +143,9 @@ async def get_document_access_level(
     }:
         return None
 
-    # Organization owner and admin have full access.
     if role in ADMIN_ROLES:
         return role
 
-    # Resource ownership.
     if (
         document.get("owner_id") == user_id
         or document.get("created_by") == user_id
@@ -174,6 +173,100 @@ async def get_document_access_level(
         return None
 
     return permission
+
+async def get_document_access_levels(
+    current_user: dict,
+    documents: list[dict],
+) -> dict[str, str | None]:
+    """Resolve effective access levels for multiple documents in one batch."""
+
+    user_id = current_user.get("id")
+    organization_id = current_user.get("organization_id")
+
+    if not user_id or not organization_id:
+        return {}
+
+    if not isinstance(documents, list) or not documents:
+        return {}
+
+    # Validate active membership once for the entire batch.
+    membership = await get_membership(
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+
+    if (
+        membership is None
+        or membership.get("status") != MembershipStatus.ACTIVE.value
+    ):
+        return {}
+
+    role = membership.get("role")
+
+    if role not in {
+        OrgRole.OWNER.value,
+        OrgRole.ADMIN.value,
+        OrgRole.MEMBER.value,
+        OrgRole.VIEWER.value,
+    }:
+        return {}
+
+    access_levels: dict[str, str | None] = {}
+    documents_requiring_acl = []
+
+    for document in documents:
+        if document.get("organization_id") != organization_id:
+            continue
+
+        resource_id = document.get("id") or document.get("_id")
+
+        if not resource_id:
+            continue
+
+        resource_id = str(resource_id)
+
+        # Organization owners and admins have full access.
+        if role in ADMIN_ROLES:
+            access_levels[resource_id] = role
+            continue
+
+        # Document ownership takes precedence over explicit ACL.
+        if (
+            document.get("owner_id") == user_id
+            or document.get("created_by") == user_id
+            or document.get("uploaded_by") == user_id
+        ):
+            access_levels[resource_id] = "owner"
+            continue
+
+        documents_requiring_acl.append(resource_id)
+
+    if not documents_requiring_acl:
+        return access_levels
+
+    # Fetch all explicit ACL records in one database query.
+    documents_requiring_acl = list(dict.fromkeys(documents_requiring_acl))
+    permission_records = await get_user_resource_permissions_for_resources(
+        resource_ids=documents_requiring_acl,
+        user_id=user_id,
+        organization_id=organization_id,
+    )
+
+    permission_map = {
+        str(record["resource_id"]): record.get("permission")
+        for record in permission_records
+        if isinstance(record, dict) and record.get("resource_id")
+    }
+
+    for resource_id in documents_requiring_acl:
+        permission = permission_map.get(resource_id)
+
+        if permission in {"admin", "member", "viewer"}:
+            access_levels[resource_id] = permission
+        else:
+            access_levels[resource_id] = None
+
+    return access_levels
 
 async def ensure_can_read_document(
     current_user: dict,
