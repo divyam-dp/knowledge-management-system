@@ -11,6 +11,7 @@ class LoginRequest(BaseModel):
     def validate_email(cls, value: str) -> str:
         value = value.strip().lower()
         pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
         if not re.fullmatch(pattern, value):
             raise ValueError("Invalid email address")
 
@@ -22,7 +23,7 @@ class AuthenticatedUser(BaseModel):
     full_name: str
     organization_id: str
     role: str
-    
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"

@@ -53,6 +53,9 @@ class UserRegistrationRequest(UserBase):
             raise ValueError("organization name cannot be empty")
         return value
 
+class UserSignupRequest(UserBase):
+    password: str = Field(min_length=8, max_length=128)
+
 class UserRecord(UserBase):
     id: str
     password_hash: str

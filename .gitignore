@@ -1,26 +1,47 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+storage/
 
-# Environment
+# Node.js
+node_modules/
+**/node_modules/
+
+# Next.js
+.next/
+**/.next/
+out/
+.vercel/
+
+# Python
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environment files
 .env
 .env.*
 !.env.example
 
-# IDE
-.vscode/
-.idea/
+# Frontend generated files
+frontend/tsconfig.tsbuildinfo
 
-# OS
-.DS_Store
-Thumbs.db
+# Backend generated files
+backend/.coverage
+.coverage
 
-# Test
-.pytest_cache/
+# Python generated files
+__pycache__/
+*.py[cod]
+
+# Local document storage
+backend/app/storage/documents/
+backend/storage/documents/
+
+# Test coverage
 .coverage
 htmlcov/
-
-# Uploads
-storage/
