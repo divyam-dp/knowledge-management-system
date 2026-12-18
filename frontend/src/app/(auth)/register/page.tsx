@@ -14,6 +14,7 @@ export default function RegisterForm() {
   const { signup } = useAuth();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -26,6 +27,7 @@ export default function RegisterForm() {
 
     const name = fullName.trim();
     const normalizedEmail = email.trim().toLowerCase();
+    const normalizedOrg = organizationName.trim();
 
     if (name.length < 2) {
       setError("Full name must be at least 2 characters.");
@@ -35,6 +37,10 @@ export default function RegisterForm() {
       setError("Enter a valid email address.");
       return;
     }
+    if (normalizedOrg.length < 1) {
+      setError("Organization name is required.");
+      return;
+    }
     if (password.length < 8) {
       setError("Password must be at least 8 characters.");
       return;
@@ -42,7 +48,7 @@ export default function RegisterForm() {
 
     setLoading(true);
     try {
-      await signup(name, normalizedEmail, password);
+      await signup(name, normalizedEmail, password, normalizedOrg);
       setSuccess("Account created successfully. Redirecting to sign in...");
       router.push("/sign-in?registered=1");
     } catch (err) {
@@ -74,6 +80,16 @@ export default function RegisterForm() {
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            className={`${input} mt-1 w-full`}
+          />
+        </label>
+        <label className="block text-sm">
+          Organization name
+          <input
+            required
+            autoComplete="organization"
+            value={organizationName}
+            onChange={(e) => setOrganizationName(e.target.value)}
             className={`${input} mt-1 w-full`}
           />
         </label>
