@@ -10,9 +10,7 @@ from app.db.mongodb import get_database
 from app.schemas.organizations import MembershipStatus, OrgStatus
 from app.schemas.users import UserStatus
 
-
 bearer_scheme = HTTPBearer(auto_error=False)
-
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(
@@ -110,7 +108,6 @@ async def get_current_user(
         "organization_id": organization_id,
         "role": membership["role"],
     }
-
 
 async def get_onboarding_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(

@@ -148,6 +148,49 @@ async def get_user_resource_permissions(
         for permission in permissions
     ]
 
+async def get_user_resource_permissions_for_resources(
+    resource_ids: list[str],
+    user_id: str,
+    organization_id: str,
+    resource_type: str = RESOURCE_TYPE_DOCUMENT,
+) -> list[dict]:
+    """List a user's permissions for a batch of resources in an organization."""
+
+    if not isinstance(resource_ids, list):
+        raise ValueError("Resource IDs must be a list.")
+
+    if not user_id or not organization_id or not resource_type:
+        raise ValueError(
+            "User ID, organization ID, and resource type cannot be empty."
+        )
+
+    if any(not isinstance(resource_id, str) or not resource_id.strip()
+           for resource_id in resource_ids):
+        raise ValueError("Resource IDs must contain non-empty strings.")
+
+    unique_resource_ids = list(dict.fromkeys(resource_ids))
+
+    if not unique_resource_ids:
+        return []
+
+    collection = get_database()[COLLECTION_NAME]
+
+    cursor = collection.find(
+        {
+            "resource_type": resource_type,
+            "resource_id": {"$in": unique_resource_ids},
+            "organization_id": organization_id,
+            "user_id": user_id,
+        }
+    )
+
+    permissions = await cursor.to_list(length=None)
+
+    return [
+        _serialize_permission(permission)
+        for permission in permissions
+    ]
+
 async def upsert_resource_permission(
     resource_id: str,
     organization_id: str,
