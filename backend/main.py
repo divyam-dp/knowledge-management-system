@@ -52,4 +52,4 @@ def root():
         "status": "running",
     }
     
-app.include_router(api_router)
+app.include_router(api_router, prefix="/api/v1")
