@@ -17,21 +17,22 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect_to_mongodb()
-    try:
-        yield
-    finally:
-        await close_mongodb_connection()
+    yield
+    await close_mongodb_connection()
+
 
 app = FastAPI(
     title=settings.APP_NAME,
-    description="An organizational knowledge and document management API",
+    description="An original knowledge and documentation repository API",
     version="0.1.0",
     lifespan=lifespan,
 )
 
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -50,5 +51,5 @@ def root():
         "database": "MongoDB Atlas",
         "status": "running",
     }
-
-app.include_router(api_router, prefix="/api/v1")
+    
+app.include_router(api_router)

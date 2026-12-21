@@ -1,73 +1,91 @@
-
+import logging
+import uuid
 from pathlib import Path
-from uuid import uuid4
-from fastapi import HTTPException, UploadFile, status
+
+from fastapi import HTTPException, UploadFile
+
+logger = logging.getLogger(__name__)
 
 STORAGE_DIR = Path(__file__).resolve().parent / "documents"
-
 MAX_FILE_SIZE = 100 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
+
 
 async def save_file(file: UploadFile, extension: str) -> dict:
     STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
-    storage_filename = f"{uuid4()}{extension}"
-    storage_path = STORAGE_DIR / storage_filename
+    extension = extension.lower().strip()
+    if extension and not extension.startswith("."):
+        extension = f".{extension}"
 
-    filesize = 0
+    if not extension or len(extension) > 20:
+        raise HTTPException(status_code=400, detail="Invalid file extension")
+
+    storage_filename = f"{uuid.uuid4().hex}{extension}"
+    storage_path = STORAGE_DIR / storage_filename
+    total_size = 0
 
     try:
         with storage_path.open("wb") as destination:
-            while chunk := await file.read(CHUNK_SIZE):
-                filesize += len(chunk)
+            while True:
+                chunk = await file.read(CHUNK_SIZE)
+                if not chunk:
+                    break
 
-                if filesize > MAX_FILE_SIZE:
+                total_size += len(chunk)
+
+                if total_size > MAX_FILE_SIZE:
                     raise HTTPException(
-                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                        detail="File exceeds maximum allowed size of 100 MB",
+                        status_code=413,
+                        detail="File exceeds the maximum allowed size of 100 MB",
                     )
 
                 destination.write(chunk)
 
-        if filesize == 0:
+        if total_size == 0:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Empty files are not allowed",
+                status_code=400,
+                detail="Uploaded file is empty",
             )
 
         return {
+            "storage_path": str(storage_path.resolve()),
             "storage_filename": storage_filename,
-            "storage_path": str(storage_path),
-            "size": filesize,
+            "size": total_size,
         }
 
-    except Exception:
-        if storage_path.exists():
-            storage_path.unlink()
+    except HTTPException:
+        storage_path.unlink(missing_ok=True)
         raise
+    except OSError as exc:
+        storage_path.unlink(missing_ok=True)
+        logger.exception("Failed to save uploaded file")
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save uploaded file",
+        ) from exc
+    finally:
+        await file.close()
+
 
 def delete_file(storage_path: str) -> None:
-    path = Path(storage_path).resolve()
-    storage_root = STORAGE_DIR.resolve()
-
     try:
-        path.relative_to(storage_root)
-    except ValueError:
-        raise ValueError(
-            "File deletion denied: path is outside document storage directory"
-        )
+        target_path = Path(storage_path).resolve()
+        storage_root = STORAGE_DIR.resolve()
 
-    if path == storage_root:
-        raise ValueError(
-            "File deletion denied: cannot delete the storage directory"
-        )
+        if not target_path.is_relative_to(storage_root):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid storage path",
+            )
 
-    if not path.exists():
-        return
+        target_path.unlink(missing_ok=True)
 
-    if not path.is_file():
-        raise ValueError(
-            "File deletion denied: target is not a regular file"
-        )
-
-    path.unlink()
+    except HTTPException:
+        raise
+    except OSError as exc:
+        logger.exception("Failed to delete file")
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to delete stored file",
+        ) from exc
