@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 DOCUMENT_COLLECTION = "documents"
 POLL_INTERVAL_SECONDS = 5
+EMBEDDING_BATCH_SIZE = 16
 
 
 def generate_worker_id() -> str:
@@ -103,34 +104,43 @@ async def process_document(document_id: str) -> dict:
         len(chunks),
     )
 
-    texts = [chunk["content"] for chunk in chunks]
+    embedded_chunks = []
 
-    embeddings = await asyncio.to_thread(encode_documents, texts)
+    total_chunks = len(chunks)
 
-    if len(embeddings) != len(chunks):
-        raise RuntimeError(
-            f"Embedding count mismatch: generated {len(chunks)} chunks, "
-            f"encoded {len(embeddings)} embeddings."
+    for start in range(0, total_chunks, EMBEDDING_BATCH_SIZE):
+        batch_chunks = chunks[start:start + EMBEDDING_BATCH_SIZE]
+        batch_texts = [chunk["content"] for chunk in batch_chunks]
+
+        batch_embeddings = await asyncio.to_thread(
+            encode_documents,
+            batch_texts,
         )
 
-    if any(
-        len(embedding) != EMBEDDING_DIMENSION
-        for embedding in embeddings
-    ):
-        raise RuntimeError(
-            "Generated embedding dimension does not match "
-            f"{EMBEDDING_DIMENSION}."
-        )
+        if len(batch_embeddings) != len(batch_chunks):
+            raise RuntimeError(
+                f"Embedding count mismatch in batch: "
+                f"expected {len(batch_chunks)}, "
+                f"received {len(batch_embeddings)}."
+            )
 
-    embedded_chunks = [
-        {**chunk, "embedding": embedding}
-        for chunk, embedding in zip(chunks, embeddings)
-    ]
+        for chunk, embedding in zip(batch_chunks, batch_embeddings):
+            if len(embedding) != EMBEDDING_DIMENSION:
+                raise RuntimeError(
+                    "Generated embedding dimension does not match "
+                    f"{EMBEDDING_DIMENSION}."
+                )
+
+        embedded_chunks.append({
+            **chunk,
+            "embedding": embedding,
+        })
 
     logger.info(
-        "DOCUMENT EMBEDDING | SUCCESS | %s | EMBEDDINGS: %s",
+        "DOCUMENT EMBEDDING | %s | PROGRESS: %s/%s",
         filename,
-        len(embeddings),
+        min(start + EMBEDDING_BATCH_SIZE, total_chunks),
+        total_chunks,
     )
 
     stored_count = await replace_document_chunks(
