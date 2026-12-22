@@ -192,7 +192,7 @@ interface Ctx {
   update: (ids: string[], patch: Partial<Item>) => void;
   trash: (ids: string[]) => void;
   restore: (ids: string[]) => void;
-  purge: (ids: string[]) => void;
+  purge: (ids: string[]) => Promise<void>;
   /** @deprecated use `createFolder`/`uploadFiles` directly. */
   add: (i: Item) => void;
 }
@@ -509,21 +509,22 @@ export function KMSProvider({ children }: { children: ReactNode }) {
       }
 
       const failures: string[] = [];
+      const pending = Array.from(new Set(ids));
 
-      for (const id of ids) {
+      for (const id of pending) {
         const item = items.find((candidate) => candidate.id === id);
         if (!item) continue;
         try {
           if (item.kind === "folder") {
-            await apiRequest(`/folders/bin/${id}/permanent`, {
+            await apiRequest(`/folders/bin/${encodeURIComponent(id)}/permanent`, {
               method: "DELETE",
               token,
             });
           } else {
-            await apiRequest(
-              `/documents/bin/by-name/permanent?name=${encodeURIComponent(item.name)}`,
-              { method: "DELETE", token },
-            );
+            await apiRequest(`/documents/bin/${encodeURIComponent(item.id)}/permanent`, {
+              method: "DELETE",
+              token,
+            });
           }
         } catch (err) {
           failures.push(toMessage(err, `Unable to permanently delete "${item.name}".`));

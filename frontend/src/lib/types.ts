@@ -187,3 +187,24 @@ export interface FolderListDto {
   items: FolderDto[];
   total: number;
 }
+
+export interface AssistantSourceDto {
+  source_number: number;
+  document_id: string;
+  document_name: string;
+  chunk_id: string;
+  chunk_index?: number | null;
+  section_title?: string | null;
+  page_number?: number | null;
+  score?: number | null;
+}
+
+export interface AssistantAskRequest {
+  query: string;
+  top_k?: number;
+}
+
+export interface AssistantAskResponse {
+  answer: string;
+  sources: AssistantSourceDto[];
+}
