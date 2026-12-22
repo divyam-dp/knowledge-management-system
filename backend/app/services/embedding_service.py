@@ -1,25 +1,14 @@
 from __future__ import annotations
 
-
 import logging
 import os
 
-# Reduce Hugging Face and Transformers logging noise.
-os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
-os.environ["TRANSFORMERS_VERBOSITY"] = "error"
-
-logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
-logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
-logging.getLogger("transformers").setLevel(logging.ERROR)
-logging.getLogger("httpx").setLevel(logging.WARNING)
-# Suppress Hugging Face and model-loading log noise.
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["HF_HUB_VERBOSITY"] = "error"
 os.environ["TRANSFORMERS_VERBOSITY"] = "error"
 
 for logger_name in (
     "httpx",
-    "httpx2",
     "httpcore",
     "huggingface_hub",
     "huggingface_hub.utils._http",

@@ -10,7 +10,6 @@ STORAGE_DIR = Path(__file__).resolve().parent / "documents"
 MAX_FILE_SIZE = 100 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
 
-
 async def save_file(file: UploadFile, extension: str) -> dict:
     STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -66,7 +65,6 @@ async def save_file(file: UploadFile, extension: str) -> dict:
         ) from exc
     finally:
         await file.close()
-
 
 def delete_file(storage_path: str) -> None:
     try:

@@ -21,6 +21,32 @@ async def connect_to_mongodb() -> None:
     try:
         # 1. Verify MongoDB Atlas connection.
         await client.admin.command("ping")
+        
+        # Verify MongoDB deployment topology.
+        hello = await client.admin.command("hello")
+
+        replica_set = hello.get("setName")
+        is_sharded = hello.get("msg") == "isdbgrid"
+        sessions_supported = (
+            hello.get("logicalSessionTimeoutMinutes") is not None
+        )
+
+        if not (replica_set or is_sharded):
+            raise RuntimeError(
+                "MongoDB transactions require a replica set "
+                "or sharded cluster."
+            )
+
+        if not sessions_supported:
+            raise RuntimeError(
+                "MongoDB deployment does not support logical sessions."
+            )
+
+        print(
+            "MongoDB topology verified | "
+            f"Replica Set: {replica_set or 'N/A'} | "
+            f"Sharded: {is_sharded}"
+        )
 
         # 2. Select application database.
         database = client[settings.MONGODB_DATABASE]

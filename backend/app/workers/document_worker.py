@@ -11,10 +11,10 @@ from app.db.mongodb import (
 )
 from app.repositories.processing_job_repository import (
     claim_next_job,
+    renew_job_lease,
     mark_job_completed,
     mark_job_failed,
 )
-
 from app.repositories.document_repository import get_document_by_id
 from app.repositories.document_chunk_repository import replace_document_chunks
 from app.services.document_extractor import extract_text_structure
@@ -27,36 +27,102 @@ from app.services.text_chunker import structure_aware_chunk
 logger = logging.getLogger(__name__)
 
 DOCUMENT_COLLECTION = "documents"
+PROCESSING_JOB_COLLECTION = "processing_jobs"
+
 POLL_INTERVAL_SECONDS = 5
 EMBEDDING_BATCH_SIZE = 16
-
+LEASE_RENEW_INTERVAL_SECONDS = 60
 
 def generate_worker_id() -> str:
-    # Generate a unique ID for this worker process.
-    return f"{socket.gethostname()}-{os.getpid()}-{uuid4().hex[:8]}"
+    """Generate a unique worker identifier."""
+    return (
+        f"{socket.gethostname()}-"
+        f"{os.getpid()}-"
+        f"{uuid4().hex[:8]}"
+    )
 
+async def maintain_job_lease(
+    job_id: str,
+    worker_id: str,
+    lease_lost: asyncio.Event,
+) -> None:
+    """Periodically renew the processing job lease."""
+
+    while not lease_lost.is_set():
+        await asyncio.sleep(LEASE_RENEW_INTERVAL_SECONDS)
+
+        try:
+            renewed = await renew_job_lease(
+                job_id=job_id,
+                worker_id=worker_id,
+            )
+
+            if not renewed:
+                logger.error(
+                    "JOB LEASE LOST | JOB: %s | WORKER: %s",
+                    job_id,
+                    worker_id,
+                )
+                lease_lost.set()
+                return
+
+            logger.debug(
+                "JOB LEASE RENEWED | JOB: %s | WORKER: %s",
+                job_id,
+                worker_id,
+            )
+
+        except Exception:
+            logger.exception(
+                "JOB LEASE RENEWAL ERROR | JOB: %s | WORKER: %s",
+                job_id,
+                worker_id,
+            )
+            lease_lost.set()
+            return
 
 async def update_document_processing_status(
     document_id: str,
     processing_status: str,
 ) -> bool:
-    # Update the processing status of a document.
+    """Update processing status only for non-deleted documents."""
+
     collection = get_database()[DOCUMENT_COLLECTION]
 
     result = await collection.update_one(
-        {"_id": document_id},
-        {"$set": {"processing_status": processing_status}},
+        {
+            "_id": document_id,
+            "is_deleted": {"$ne": True},
+        },
+        {
+            "$set": {
+                "processing_status": processing_status,
+            }
+        },
     )
 
     return result.matched_count == 1
 
+async def process_document(
+    document_id: str,
+    job_id: str,
+    worker_id: str,
+    attempt_number: int,
+    lease_lost: asyncio.Event,
+) -> dict:
+    """Extract, chunk, embed and store document content."""
 
-async def process_document(document_id: str) -> dict:
-    # Retrieve document metadata.
     document = await get_document_by_id(document_id)
 
     if not document:
-        raise ValueError(f"Document not found: {document_id}")
+        raise ValueError(
+            f"Document not found: {document_id}"
+        )
+
+    if document.get("is_deleted", False):
+        raise ValueError(
+            f"Cannot process deleted document: {document_id}"
+        )
 
     organization_id = document.get("organization_id")
 
@@ -69,7 +135,9 @@ async def process_document(document_id: str) -> dict:
     storage_path = document.get("storage_path")
 
     if not storage_path:
-        raise ValueError("Document storage path is missing.")
+        raise ValueError(
+            "Document storage path is missing."
+        )
 
     logger.info(
         "DOCUMENT EXTRACTION | STARTED | %s | ID: %s",
@@ -77,10 +145,16 @@ async def process_document(document_id: str) -> dict:
         document_id,
     )
 
-    sections = extract_text_structure(storage_path)
+    # Run synchronous extraction outside the event loop.
+    sections = await asyncio.to_thread(
+        extract_text_structure,
+        storage_path,
+    )
 
     if not sections:
-        raise ValueError("No extractable content found in the document.")
+        raise ValueError(
+            "No extractable content found in the document."
+        )
 
     logger.info(
         "DOCUMENT EXTRACTION | SUCCESS | %s | SECTIONS: %s",
@@ -88,29 +162,46 @@ async def process_document(document_id: str) -> dict:
         len(sections),
     )
 
-    chunks = structure_aware_chunk(
+    # Run synchronous chunking outside the event loop.
+    chunks = await asyncio.to_thread(
+        structure_aware_chunk,
         sections=sections,
         document_id=document_id,
     )
 
     if not chunks:
         raise ValueError(
-            "No meaningful text chunks were generated from the document."
+            "No meaningful text chunks were generated."
         )
 
     logger.info(
-        "DOCUMENT CHUNKING | SUCCESS | %s | CHUNKS GENERATED: %s",
+        "DOCUMENT CHUNKING | SUCCESS | %s | CHUNKS: %s",
         filename,
         len(chunks),
     )
 
     embedded_chunks = []
-
     total_chunks = len(chunks)
 
-    for start in range(0, total_chunks, EMBEDDING_BATCH_SIZE):
-        batch_chunks = chunks[start:start + EMBEDDING_BATCH_SIZE]
-        batch_texts = [chunk["content"] for chunk in batch_chunks]
+    # Generate embeddings in batches to limit peak memory usage.
+    for start in range(
+        0,
+        total_chunks,
+        EMBEDDING_BATCH_SIZE,
+    ):
+        if lease_lost.is_set():
+            raise RuntimeError(
+                f"Worker lost lease while processing {job_id}."
+            )
+
+        batch_chunks = chunks[
+            start:start + EMBEDDING_BATCH_SIZE
+        ]
+
+        batch_texts = [
+            chunk["content"]
+            for chunk in batch_chunks
+        ]
 
         batch_embeddings = await asyncio.to_thread(
             encode_documents,
@@ -119,29 +210,63 @@ async def process_document(document_id: str) -> dict:
 
         if len(batch_embeddings) != len(batch_chunks):
             raise RuntimeError(
-                f"Embedding count mismatch in batch: "
+                "Embedding count mismatch: "
                 f"expected {len(batch_chunks)}, "
                 f"received {len(batch_embeddings)}."
             )
 
-        for chunk, embedding in zip(batch_chunks, batch_embeddings):
+        for chunk, embedding in zip(
+            batch_chunks,
+            batch_embeddings,
+        ):
             if len(embedding) != EMBEDDING_DIMENSION:
                 raise RuntimeError(
-                    "Generated embedding dimension does not match "
-                    f"{EMBEDDING_DIMENSION}."
+                    "Generated embedding dimension does not "
+                    f"match {EMBEDDING_DIMENSION}."
                 )
 
-        embedded_chunks.append({
-            **chunk,
-            "embedding": embedding,
-        })
+            embedded_chunks.append({
+                **chunk,
+                "embedding": embedding,
+            })
 
-    logger.info(
-        "DOCUMENT EMBEDDING | %s | PROGRESS: %s/%s",
-        filename,
-        min(start + EMBEDDING_BATCH_SIZE, total_chunks),
-        total_chunks,
+        logger.info(
+            "DOCUMENT EMBEDDING | %s | PROGRESS: %s/%s",
+            filename,
+            min(
+                start + EMBEDDING_BATCH_SIZE,
+                total_chunks,
+            ),
+            total_chunks,
+        )
+
+    if lease_lost.is_set():
+        raise RuntimeError(
+            f"Worker lost lease before storing chunks: {job_id}."
+        )
+
+    # Confirm ownership immediately before chunk replacement.
+    renewed = await renew_job_lease(
+        job_id=job_id,
+        worker_id=worker_id,
     )
+
+    if not renewed:
+        lease_lost.set()
+        raise RuntimeError(
+            f"Worker no longer owns job {job_id}."
+        )
+
+    # Recheck document state before writing chunks.
+    current_document = await get_document_by_id(document_id)
+
+    if (
+        not current_document
+        or current_document.get("is_deleted", False)
+    ):
+        raise ValueError(
+            f"Document was deleted during processing: {document_id}"
+        )
 
     stored_count = await replace_document_chunks(
         document_id=document_id,
@@ -152,11 +277,14 @@ async def process_document(document_id: str) -> dict:
             or document.get("owner_id")
             or document.get("created_by")
         ),
+        job_id=job_id,
+        worker_id=worker_id,
+        attempt_number=attempt_number,
     )
 
-    if stored_count != len(chunks):
+    if stored_count != total_chunks:
         raise RuntimeError(
-            f"Chunk storage mismatch: generated {len(chunks)}, "
+            f"Chunk storage mismatch: generated {total_chunks}, "
             f"stored {stored_count}."
         )
 
@@ -164,21 +292,37 @@ async def process_document(document_id: str) -> dict:
         "CHUNK STORAGE | SUCCESS | %s | STORED: %s/%s",
         filename,
         stored_count,
-        len(chunks),
+        total_chunks,
     )
 
     return {
         "filename": filename,
         "section_count": len(sections),
-        "chunk_count": len(chunks),
+        "chunk_count": total_chunks,
         "stored_count": stored_count,
     }
 
-async def process_job(job: dict, worker_id: str) -> None:
+async def process_job(
+    job: dict,
+    worker_id: str,
+) -> None:
+    """Process one claimed document job."""
+
     job_id = job["id"]
     document_id = job["document_id"]
 
+    lease_lost = asyncio.Event()
+    heartbeat_task = None
+
     try:
+        heartbeat_task = asyncio.create_task(
+            maintain_job_lease(
+                job_id=job_id,
+                worker_id=worker_id,
+                lease_lost=lease_lost,
+            )
+        )
+
         updated = await update_document_processing_status(
             document_id,
             "processing",
@@ -186,7 +330,8 @@ async def process_job(job: dict, worker_id: str) -> None:
 
         if not updated:
             raise ValueError(
-                f"Document {document_id} does not exist in the documents collection."
+                f"Document {document_id} does not exist "
+                "or has been deleted."
             )
 
         logger.info(
@@ -194,9 +339,24 @@ async def process_job(job: dict, worker_id: str) -> None:
             document_id,
         )
 
-        result = await process_document(document_id)
+        result = await process_document(
+            document_id=document_id,
+            job_id=job_id,
+            worker_id=worker_id,
+            attempt_number=job["attempts"],
+            lease_lost=lease_lost,
+        )
 
-        completed = await mark_job_completed(job_id, worker_id)
+        if lease_lost.is_set():
+            raise RuntimeError(
+                f"Worker lost lease while processing job {job_id}."
+            )
+
+        # Complete the job only while this worker owns its lease.
+        completed = await mark_job_completed(
+            job_id,
+            worker_id,
+        )
 
         if not completed:
             raise RuntimeError(
@@ -254,14 +414,19 @@ async def process_job(job: dict, worker_id: str) -> None:
 
         if not failed:
             logger.warning(
-                "JOB FAILURE UPDATE FAILED | JOB: %s | "
-                "WORKER MAY NO LONGER OWN THIS JOB",
+                "JOB FAILURE UPDATE REJECTED | JOB: %s | "
+                "LEASE LOST OR WORKER NO LONGER OWNS JOB",
                 job_id,
             )
             return
 
-        collection = get_database()["processing_jobs"]
-        updated_job = await collection.find_one({"id": job_id})
+        collection = get_database()[
+            PROCESSING_JOB_COLLECTION
+        ]
+
+        updated_job = await collection.find_one(
+            {"id": job_id}
+        )
 
         job_status = (
             updated_job.get("status", "unknown")
@@ -270,7 +435,9 @@ async def process_job(job: dict, worker_id: str) -> None:
         )
 
         document_status = (
-            "failed" if job_status == "failed" else "pending"
+            "failed"
+            if job_status == "failed"
+            else "pending"
         )
 
         updated = await update_document_processing_status(
@@ -291,30 +458,24 @@ async def process_job(job: dict, worker_id: str) -> None:
                 document_status.upper(),
             )
 
-        if job_status == "pending":
-            logger.warning(
-                "JOB STATUS | ID: %s | FAILED ATTEMPT | "
-                "PENDING RETRY",
-                job_id,
-            )
-        elif job_status == "failed":
-            logger.error(
-                "JOB STATUS | ID: %s | FAILED FINAL | "
-                "RETRIES EXHAUSTED | ERROR: %s",
-                job_id,
-                str(exc),
-            )
-        else:
-            logger.error(
-                "JOB STATUS | ID: %s | STATUS: %s",
-                job_id,
-                job_status.upper(),
-            )
+    finally:
+        if heartbeat_task is not None:
+            heartbeat_task.cancel()
+
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
 
 async def run_worker() -> None:
+    """Continuously poll and process pending document jobs."""
+
     worker_id = generate_worker_id()
 
-    logger.info("WORKER STARTED | ID: %s", worker_id)
+    logger.info(
+        "WORKER STARTED | ID: %s",
+        worker_id,
+    )
 
     await connect_to_mongodb()
 
@@ -330,7 +491,9 @@ async def run_worker() -> None:
 
             if job is None:
                 if not waiting_logged:
-                    logger.info("WORKER STATUS | WAITING FOR UPLOADS")
+                    logger.info(
+                        "WORKER STATUS | WAITING FOR UPLOADS"
+                    )
                     waiting_logged = True
 
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
@@ -339,22 +502,30 @@ async def run_worker() -> None:
             waiting_logged = False
 
             logger.info(
-                "JOB CLAIMED | Job: %s | Document: %s",
+                "JOB CLAIMED | JOB: %s | DOCUMENT: %s",
                 job["id"],
                 job["document_id"],
             )
 
-            await process_job(job, worker_id)
+            await process_job(
+                job=job,
+                worker_id=worker_id,
+            )
 
     finally:
         await close_mongodb_connection()
-        logger.info("WORKER STOPPED | MongoDB connection closed")
+
+        logger.info(
+            "WORKER STOPPED | MongoDB connection closed"
+        )
 
 if __name__ == "__main__":
-    # Configure logging for the standalone worker process.
     logging.basicConfig(
         level=logging.INFO,
-        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        format=(
+            "%(asctime)s | %(levelname)s | "
+            "%(name)s | %(message)s"
+        ),
     )
 
     try:

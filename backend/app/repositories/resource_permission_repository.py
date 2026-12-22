@@ -265,8 +265,14 @@ async def delete_resource_permissions_for_resource(
     resource_id: str,
     organization_id: str,
     resource_type: str = RESOURCE_TYPE_DOCUMENT,
+    session=None,
 ) -> int:
     """Delete every explicit permission record for a resource."""
+
+    if not resource_id or not organization_id:
+        raise ValueError(
+            "Resource ID and organization ID cannot be empty."
+        )
 
     collection = get_database()[COLLECTION_NAME]
 
@@ -275,7 +281,8 @@ async def delete_resource_permissions_for_resource(
             "resource_type": resource_type,
             "resource_id": resource_id,
             "organization_id": organization_id,
-        }
+        },
+        session=session,
     )
 
     return result.deleted_count

@@ -11,16 +11,30 @@ from app.db.mongodb import (
     connect_to_mongodb,
     close_mongodb_connection,
 )
+from app.repositories.document_repository import (
+    recover_interrupted_permanent_deletions,
+)
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect_to_mongodb()
+    try:
+        recovered = await recover_interrupted_permanent_deletions()
+        if recovered:
+            logger.info(
+                "Recovered %d interrupted permanent deletion(s).",
+                recovered,
+            )
+    except Exception:
+        logger.exception("Permanent deletion recovery failed.")
     yield
     await close_mongodb_connection()
 

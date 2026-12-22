@@ -38,7 +38,7 @@ async def create_processing_job(
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
 ) -> dict:
     # Create a pending processing job for an uploaded document.
-    if max_attempts<1:
+    if max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")
 
     collection = get_database()[COLLECTION_NAME]
@@ -64,6 +64,54 @@ async def create_processing_job(
 
     return job
 
+async def cancel_document_processing_jobs(
+    document_id: str,
+    reason: str = "Document moved to Recycle Bin",
+    session=None,
+) -> int:
+    """Cancel pending or active jobs associated with a document."""
+    if not document_id:
+        raise ValueError("document_id is required")
+
+    collection = get_database()[COLLECTION_NAME]
+    now = datetime.now(timezone.utc)
+
+    result = await collection.update_many(
+        {
+            "document_id": document_id,
+            "status": {"$in": ["pending", "processing"]},
+        },
+        {
+            "$set": {
+                "status": "cancelled",
+                "cancelled_at": now,
+                "cancellation_reason": reason[:500],
+                "updated_at": now,
+                "worker_id": None,
+                "lease_expires_at": None,
+            }
+        },
+        session=session,
+    )
+
+    return result.modified_count
+
+async def delete_processing_jobs_for_document(
+    document_id: str,
+    session=None,
+) -> int:
+    """Delete all processing job records associated with a document."""
+    if not document_id:
+        raise ValueError("document_id is required")
+
+    collection = get_database()[COLLECTION_NAME]
+
+    result = await collection.delete_many(
+        {"document_id": document_id},
+        session=session,
+    )
+
+    return result.deleted_count
 
 async def recover_exhausted_jobs() -> int:
     # Mark expired processing jobs as failed when retries are exhausted.
@@ -92,14 +140,13 @@ async def recover_exhausted_jobs() -> int:
 
     return result.modified_count
 
-
 async def claim_next_job(
     worker_id: str,
     lease_seconds: int = DEFAULT_LEASE_SECONDS,
 ) -> dict | None:
     # Atomically claim the oldest available job.
     # Also allows another worker to reclaim a job whose lease has expired.
-    if not worker_id.strip():
+    if not worker_id or not worker_id.strip():
         raise ValueError("worker_id is required")
     if lease_seconds < 1:
         raise ValueError("lease_seconds must be at least 1")
@@ -148,6 +195,39 @@ async def claim_next_job(
 
     return job
 
+async def renew_job_lease(
+    job_id: str,
+    worker_id: str,
+    lease_seconds: int = DEFAULT_LEASE_SECONDS,
+) -> bool:
+    """Extend the lease while the current worker owns the job."""
+
+    if not worker_id or not worker_id.strip():
+        raise ValueError("worker_id is required")
+
+    if lease_seconds < 1:
+        raise ValueError("lease_seconds must be at least 1")
+
+    collection = get_database()[COLLECTION_NAME]
+
+    now = datetime.now(timezone.utc)
+
+    result = await collection.update_one(
+        {
+            "id": job_id,
+            "status": "processing",
+            "worker_id": worker_id,
+            "lease_expires_at": {"$gt": now},
+        },
+        {
+            "$set": {
+                "lease_expires_at": now + timedelta(seconds=lease_seconds),
+                "updated_at": now,
+            }
+        },
+    )
+
+    return result.modified_count == 1
 
 async def mark_job_completed(
     job_id: str,
@@ -163,6 +243,7 @@ async def mark_job_completed(
             "id": job_id,
             "status": "processing",
             "worker_id": worker_id,
+            "lease_expires_at": {"$gt": now},
         },
         {
             "$set": {
@@ -195,6 +276,7 @@ async def mark_job_failed(
             "id": job_id,
             "status": "processing",
             "worker_id": worker_id,
+            "lease_expires_at": {"$gt": now},
         },
         [
             {

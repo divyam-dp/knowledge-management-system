@@ -1,5 +1,5 @@
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4
 from pathlib import Path
 from datetime import datetime, timezone
 from math import ceil
@@ -718,12 +718,6 @@ async def restore_document_from_bin_by_name(
             detail="Document not found in bin",
         )
 
-    if result["status"] == "expired":
-        raise HTTPException(
-            status_code=status.HTTP_410_GONE,
-            detail="Document retention period has expired",
-        )
-
     if result["status"] == "conflict":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -741,40 +735,45 @@ async def restore_document_from_bin_by_name(
         "folder_id": restored_document.get("folder_id"),
     }
 
-
-# 11. PERMANENTLY DELETE DOCUMENT FROM BIN BY NAME
+# 11. PERMANENTLY DELETE DOCUMENT FROM BIN BY ID
 @router.delete(
-    "/bin/by-name/permanent",
+    "/bin/{document_id}/permanent",
     status_code=status.HTTP_200_OK,
 )
+
 async def permanently_delete_document_from_bin(
-    name: str = Query(..., min_length=1),
+    document_id: str,
     current_user: dict = Depends(get_current_user),
 ):
     ensure_can_permanently_delete(current_user)
+
     organization_id = current_user["organization_id"]
 
-    documents = await get_deleted_documents_by_name(
-        name,
-        organization_id=current_user["organization_id"],
+    try:
+        document_id = str(UUID(document_id))
+    except (AttributeError, TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="document_id must be a valid UUID.",
+        )
+
+    document = await get_deleted_document_by_id(
+        document_id,
+        organization_id=organization_id,
         user_id=current_user["id"],
         user_role=current_user["role"],
     )
 
-    if not documents:
+    if document is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No deleted document found with this filename",
+            detail="Deleted document not found",
         )
 
-    if len(documents) > 1:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Multiple deleted documents have this filename. Permanent deletion is ambiguous.",
-        )
+    resolved_document_id = document["id"]
 
     result = await permanently_delete_document_repository(
-        documents[0]["id"],
+        resolved_document_id,
         organization_id=organization_id,
     )
 
@@ -784,16 +783,16 @@ async def permanently_delete_document_from_bin(
             detail="Document not found in bin",
         )
 
-    if result["status"] == "expired":
-        raise HTTPException(
-            status_code=status.HTTP_410_GONE,
-            detail="Document has exceeded its retention period",
-        )
-
     if result["status"] == "missing_path":
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Document storage path is missing",
+        )
+
+    if result["status"] == "missing_organization":
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Document organization information is missing",
         )
 
     if result["status"] == "storage_error":
@@ -802,20 +801,29 @@ async def permanently_delete_document_from_bin(
             detail="Physical file deletion failed",
         )
 
+    if result["status"] == "cleanup_pending":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database cleanup is pending. Please retry shortly.",
+            headers={"Retry-After": "30"},
+        )
+
     if result["status"] == "conflict":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Document is being modified. Please retry.",
         )
 
-    await delete_document_chunks(
-        documents[0]["id"],
-        organization_id=organization_id,
-    )
+    if result["status"] != "deleted":
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unexpected permanent deletion result",
+        )
 
     return {
         "message": "Document permanently deleted successfully",
         "name": result["name"],
+        "id": resolved_document_id,
     }
 
 @router.patch(
