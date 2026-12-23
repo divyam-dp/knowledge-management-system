@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { apiRequest, apiRequestBlob, ApiError } from "./api";
+import { Icon } from "../components/ui";
 import { useAuth } from "./auth";
 import type {
   DocumentDto,
@@ -17,6 +18,7 @@ import type {
   Item,
   PaginatedDocumentsDto,
   Status,
+  UploadQueueEntry,
 } from "./types";
 
 const DOCUMENT_PAGE_SIZE = 100;
@@ -28,9 +30,9 @@ function toMessage(err: unknown, fallback: string): string {
 }
 
 function formatDate(value?: string | null): string {
-  if (!value) return "—";
+  if (!value) return "ΓÇö";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  if (Number.isNaN(date.getTime())) return "ΓÇö";
   return date.toLocaleDateString(undefined, {
     year: "numeric",
     month: "short",
@@ -63,43 +65,75 @@ function mapProcessingStatus(status?: string): Status | undefined {
   if (value === "completed" || value === "indexed" || value === "ready") {
     return "Indexed";
   }
+  if (value === "failed") return "Failed";
   if (value === "pending" || value === "processing" || value === "queued") {
     return "Processing";
   }
   return undefined;
 }
 
-function folderToItem(folder: FolderDto, deleted = false): Item {
+// Terminal upload-queue statuses. Polling only needs to run while at least
+// one job is still active (uploading, queued, processing, retrying, etc.).
+const TERMINAL_QUEUE_STATUSES = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+function hasActiveJobs(entries: UploadQueueEntry[]): boolean {
+  return entries.some(
+    (entry) => !TERMINAL_QUEUE_STATUSES.has(entry.status),
+  );
+}
+
+function folderToItem(
+  folder: FolderDto,
+  deleted = false,
+  currentUserId?: string,
+): Item {
+  const ownerId = folder.owner_id ?? folder.created_by;
   return {
     id: folder.id,
     name: folder.name,
     kind: "folder",
     parent: folder.parent_folder_id ?? null,
-    scope: "mine",
-    owner: folder.created_by,
+    scope: currentUserId && ownerId !== currentUserId ? "shared" : "mine",
+    owner: ownerId,
     modified: formatDate(folder.updated_at),
+    modifiedAt: folder.updated_at,
     deleted: deleted
-      ? { by: "—", at: folder.deleted_at ? formatDate(folder.deleted_at) : "—" }
+      ? { by: "ΓÇö", at: folder.deleted_at ? formatDate(folder.deleted_at) : "ΓÇö" }
       : undefined,
   };
 }
 
-function documentToItem(document: DocumentDto, deleted = false): Item {
+function documentToItem(
+  document: DocumentDto,
+  deleted = false,
+  currentUserId?: string,
+): Item {
+  const ownerId = document.owner_id ?? document.created_by;
   return {
     id: document.id,
     name: document.name,
     kind: "file",
     ext: extensionOf(document.name),
     size: formatSize(document.size),
+    sizeBytes: document.size,
     parent: document.folder_id ?? null,
-    scope: "mine",
-    owner: document.created_by,
+    scope: currentUserId && ownerId !== currentUserId ? "shared" : "mine",
+    owner: ownerId,
     modified: formatDate(document.created_at),
+    modifiedAt: document.created_at,
     status: mapProcessingStatus(document.processing_status),
+    processingProgress: document.processing_progress,
+    processingStage: document.processing_stage,
+    processingMessage: document.processing_message,
+    processingError: document.processing_error ?? undefined,
     deleted: deleted
       ? {
-          by: "—",
-          at: document.deleted_at ? formatDate(document.deleted_at) : "—",
+          by: "ΓÇö",
+          at: document.deleted_at ? formatDate(document.deleted_at) : "ΓÇö",
         }
       : undefined,
   };
@@ -195,6 +229,30 @@ interface Ctx {
   purge: (ids: string[]) => Promise<void>;
   /** @deprecated use `createFolder`/`uploadFiles` directly. */
   add: (i: Item) => void;
+  uploadQueue: UploadQueueEntry[];
+  cancelUpload: (entry: UploadQueueEntry) => Promise<void>;
+  retryUpload: (entry: UploadQueueEntry) => Promise<void>;
+  dismissUpload: (clientId: string) => void;
+  clearCompletedUploads: () => void;
+}
+
+export interface UploadQueueResponseDto {
+  items: Array<{
+    document_id: string;
+    job_id?: string | null;
+    filename: string;
+    folder_id?: string | null;
+    status: string;
+    stage?: string | null;
+    progress?: number | null;
+    error?: string | null;
+    attempt?: number;
+    max_attempts?: number;
+    created_at?: string | null;
+    updated_at?: string | null;
+    completed_at?: string | null;
+    cancelled_at?: string | null;
+  }>;
 }
 
 const KMS = createContext<Ctx | null>(null);
@@ -207,6 +265,7 @@ export function KMSProvider({ children }: { children: ReactNode }) {
   const [inspected, inspect] = useState<Item | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadQueue, setUploadQueue] = useState<UploadQueueEntry[]>([]);
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -249,22 +308,130 @@ export function KMSProvider({ children }: { children: ReactNode }) {
     if (currentRequest !== requestId.current) return;
 
     const mapped: Item[] = [
-      ...folders.map((folder) => folderToItem(folder)),
-      ...documents.map((document) => documentToItem(document)),
-      ...deletedFolders.map((folder) => folderToItem(folder, true)),
-      ...deletedDocuments.map((document) => documentToItem(document, true)),
+      ...folders.map((folder) => folderToItem(folder, false, user?.id)),
+      ...documents.map((document) => documentToItem(document, false, user?.id)),
+      ...deletedFolders.map((folder) => folderToItem(folder, true, user?.id)),
+      ...deletedDocuments.map((document) => documentToItem(document, true, user?.id)),
     ];
 
     setItems(mapped);
     setLoading(false);
     setError(errors.length > 0 ? errors.join(" ") : null);
-  }, [organizationId, token]);
+  }, [organizationId, token, user?.id]);
 
   useEffect(() => {
     queueMicrotask(() => {
       void load();
     });
   }, [load]);
+
+  // Refs used to own a single upload-queue polling loop.
+  const pollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const inFlightRef = useRef(false);
+  const cancelledRef = useRef(false);
+  const uploadQueueRef = useRef<UploadQueueEntry[]>([]);
+
+  // Keep the ref in sync with render so event handlers see the latest queue.
+  useEffect(() => {
+    uploadQueueRef.current = uploadQueue;
+  }, [uploadQueue]);
+
+  const stopPolling = useCallback(() => {
+    if (pollingIntervalRef.current !== null) {
+      clearInterval(pollingIntervalRef.current);
+      pollingIntervalRef.current = null;
+    }
+  }, []);
+
+  const pollRef = useRef<(() => Promise<void>) | null>(null);
+
+  const poll = useCallback(async () => {
+    if (
+      cancelledRef.current ||
+      inFlightRef.current ||
+      !token ||
+      !organizationId
+    ) {
+      return;
+    }
+
+    inFlightRef.current = true;
+    try {
+      const data = await apiRequest<UploadQueueResponseDto>(
+        '/documents/upload-queue?limit=50',
+        { token },
+      );
+      if (cancelledRef.current) return;
+      const entries: UploadQueueEntry[] = data.items.map((item) => ({
+        clientId: `server:${item.document_id}`,
+        documentId: item.document_id,
+        jobId: item.job_id,
+        filename: item.filename,
+        folderId: item.folder_id ?? null,
+        status: item.status,
+        stage: item.stage,
+        progress: item.progress,
+        error: item.error,
+        attempt: item.attempt,
+        maxAttempts: item.max_attempts,
+        createdAt: item.created_at ?? item.updated_at ?? "",
+        updatedAt: item.updated_at ?? item.created_at ?? "",
+        completedAt: item.completed_at,
+        cancelledAt: item.cancelled_at,
+        source: "server",
+        dismissible: false,
+      }));
+      uploadQueueRef.current = entries;
+      setUploadQueue(entries);
+      if (hasActiveJobs(entries)) {
+        // Keep the interval alive; it invokes the latest poll via the ref.
+        if (pollingIntervalRef.current === null) {
+          pollingIntervalRef.current = setInterval(
+            () => void pollRef.current?.(),
+            2500,
+          );
+        }
+      } else {
+        // All jobs reached a terminal state: stop polling.
+        stopPolling();
+      }
+    } catch {
+      // Ignore polling errors; the interval keeps retrying.
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, [token, organizationId, stopPolling]);
+
+  // Keep the ref in sync so the interval always invokes the latest poll.
+  useEffect(() => {
+    pollRef.current = poll;
+  }, [poll]);
+
+  // Start or resume polling while there are active (non-terminal) jobs.
+  // Runs once on mount/token change and is also invoked explicitly after a
+  // new upload or retry creates an active job.
+  const startPollingIfActive = useCallback(() => {
+    if (hasActiveJobs(uploadQueueRef.current)) {
+      if (pollingIntervalRef.current === null) {
+        void poll();
+        pollingIntervalRef.current = setInterval(
+          () => void pollRef.current?.(),
+          2500,
+        );
+      }
+    }
+  }, [poll]);
+
+  useEffect(() => {
+    cancelledRef.current = false;
+    queueMicrotask(() => {
+      void poll();
+    });
+    return () => {
+      cancelledRef.current = true;
+      stopPolling();
+    };
+  }, [token, organizationId, poll, stopPolling]);
 
   const createFolder = useCallback(
     async (name: string, parentId: string | null) => {
@@ -301,9 +468,31 @@ export function KMSProvider({ children }: { children: ReactNode }) {
       const list = Array.from(files);
       if (list.length === 0) return;
 
-      const failures: string[] = [];
+      const clientId = crypto.randomUUID();
+      const newEntries: UploadQueueEntry[] = [];
 
       for (const file of list) {
+        newEntries.push({
+          clientId,
+          filename: file.name,
+          folderId: parentId || null,
+          status: "uploading",
+          stage: null,
+          progress: null,
+          error: null,
+          attempt: 0,
+          maxAttempts: 0,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          source: "local",
+          dismissible: true,
+        });
+      }
+      setUploadQueue(prev => [...prev, ...newEntries]);
+      uploadQueueRef.current = [...(uploadQueueRef.current || []), ...newEntries];
+      const failures: string[] = [];
+
+      for (const [fileIndex, file] of list.entries()) {
         try {
           const form = new FormData();
           form.append("file", file);
@@ -312,6 +501,26 @@ export function KMSProvider({ children }: { children: ReactNode }) {
             token,
             body: form,
           });
+
+          // Update queue entry to uploaded
+          const uploadedAt = new Date().toISOString();
+          const uploadedEntry = {
+            ...newEntries[fileIndex],
+            documentId: document.id,
+            status: "uploaded",
+            updatedAt: uploadedAt,
+          };
+          const matchesUpload = (entry: UploadQueueEntry) =>
+            entry.clientId === clientId && entry.filename === file.name;
+          setUploadQueue(prev =>
+            prev.some(matchesUpload)
+              ? prev.map(e => matchesUpload(e) ? uploadedEntry : e)
+              : [...prev, uploadedEntry]
+          );
+          uploadQueueRef.current = uploadQueueRef.current.some(matchesUpload)
+            ? uploadQueueRef.current.map(e => matchesUpload(e) ? uploadedEntry : e)
+            : [...uploadQueueRef.current, uploadedEntry];
+          startPollingIfActive();
 
           // Uploads always land at the root, so move into the target folder
           // when the caller asked for one.
@@ -323,15 +532,82 @@ export function KMSProvider({ children }: { children: ReactNode }) {
             });
           }
         } catch (err) {
-          failures.push(toMessage(err, `Unable to upload "${file.name}".`));
+          const errorMsg = toMessage(err, `Unable to upload "${file.name}".`);
+          failures.push(errorMsg);
+          // Update queue entry with error
+          setUploadQueue(prev => prev.map(e =>
+            e.clientId === clientId ? { ...e, status: "failed", error: errorMsg, updatedAt: new Date().toISOString() } : e
+          ));
         }
       }
 
       await load();
       if (failures.length > 0) setError(failures.join(" "));
+      // Remove completed entries after a brief delay
+      const clientIds = newEntries.map(e => e.clientId);
+      const delay = newEntries.length * 300;
+      setTimeout(() => {
+        setUploadQueue(prev => prev.filter(e => !clientIds.includes(e.clientId)));
+      }, delay);
     },
-    [load, token],
+    [load, token, startPollingIfActive],
   );
+
+  const cancelUpload = useCallback(
+    async (entry: UploadQueueEntry) => {
+      if (!token) return;
+      try {
+        await apiRequest<{ success: boolean }>(`/${entry.documentId ?? entry.clientId}/processing/cancel`, {
+          method: "POST",
+          token,
+        });
+        setUploadQueue(prev => prev.map(e =>
+          e.clientId === entry.clientId ? { ...e, status: 'cancelled', updatedAt: new Date().toISOString() } : e
+        ));
+      } catch {
+        setUploadQueue(prev => prev.map(e =>
+          e.clientId === entry.clientId ? { ...e, error: 'Failed to cancel', updatedAt: new Date().toISOString() } : e
+        ));
+      }
+    },
+    [token],
+  );
+
+  const retryUpload = useCallback(
+    async (entry: UploadQueueEntry) => {
+      if (!token) return;
+      try {
+        await apiRequest<{ success: boolean }>(`/${entry.documentId ?? entry.clientId}/processing/retry`, {
+          method: "POST",
+          token,
+        });
+        setUploadQueue(prev => prev.map(e =>
+          e.clientId === entry.clientId ? { ...e, status: 'retrying', updatedAt: new Date().toISOString() } : e
+        ));
+        uploadQueueRef.current = uploadQueueRef.current.map(e =>
+          e.clientId === entry.clientId ? { ...e, status: 'retrying', updatedAt: new Date().toISOString() } : e,
+        );
+        // Retrying creates an active job: resume polling.
+        startPollingIfActive();
+      } catch {
+        setUploadQueue(prev => prev.map(e =>
+          e.clientId === entry.clientId ? { ...e, error: 'Failed to retry', updatedAt: new Date().toISOString() } : e
+        ));
+      }
+    },
+    [token, startPollingIfActive],
+  );
+
+  const dismissUpload = useCallback(
+    (clientId: string) => {
+      setUploadQueue(prev => prev.filter(e => e.clientId !== clientId));
+    },
+    [],
+  );
+
+  const clearCompletedUploads = useCallback(() => {
+    setUploadQueue(prev => prev.filter(e => e.status !== 'completed' && e.status !== 'cancelled'));
+  }, []);
 
   const rename = useCallback(
     async (item: Item, name: string) => {
@@ -586,6 +862,11 @@ export function KMSProvider({ children }: { children: ReactNode }) {
     restore,
     purge,
     add,
+    uploadQueue,
+    cancelUpload: cancelUpload,
+    retryUpload: retryUpload,
+    dismissUpload: dismissUpload,
+    clearCompletedUploads: clearCompletedUploads,
   };
 
   return <KMS.Provider value={value}>{children}</KMS.Provider>;
@@ -596,3 +877,115 @@ export function useKMS() {
   if (!context) throw new Error("useKMS must be used inside KMSProvider");
   return context;
 }
+
+export const UploadQueuePanel = () => {
+  const { uploadQueue, cancelUpload, retryUpload, dismissUpload, clearCompletedUploads } = useKMS();
+
+  const hasActive = uploadQueue.some(e => e.status !== 'uploaded' && e.status !== 'completed' && e.status !== 'cancelled');
+
+  const activeEntries = uploadQueue.filter(e =>
+    e.status !== 'uploaded' && e.status !== 'completed' && e.status !== 'cancelled'
+  );
+
+  const completedEntries = uploadQueue.filter(e =>
+    e.status === 'completed' || e.status === 'cancelled'
+  );
+
+  return (
+    <div className="fixed right-0 top-0 bottom-0 w-80 bg-white shadow-2xl border-l border-border max-h-screen overflow-y-auto z-50 opacity-0 transition-opacity duration-300 ease-in-out [&.open]:opacity-100 [&.closed]:opacity-0 [&.minimized]:translate-x-full [&.minimized]:z-10" style={{ right: 0 }}>
+      <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
+        <h3 className="font-medium text-sm">Upload Queue</h3>
+        <button
+          onClick={() => dismissUpload('toggle')}
+          className="icon-button rounded-md p-1 text-slate-400 hover:bg-slate-100"
+          aria-label="Minimize"
+        >
+          <Icon name="panel" />
+        </button>
+      </div>
+
+      {hasActive ? (
+        <>
+          {activeEntries.length > 0 && (
+            <div className="px-4 py-2 overflow-y-auto max-h-[400px]" style={{ maxHeight: '400px' }}>
+              {activeEntries.map((entry) => {
+                const statusMap: Record<string, string> = {
+                  uploading: 'Processing',
+                  queued: 'Queued',
+                  processing: 'Processing',
+                  extracting: 'Extracting',
+                  chunking: 'Chunking',
+                  embedding: 'Embedding',
+                  indexing: 'Indexing',
+                };
+                const statusLabel = statusMap[entry.status] || entry.status;
+                const stageLabel = entry.stage ? ` · ${entry.stage}` : '';
+                const progressText = entry.progress !== null && entry.progress !== undefined
+                  ? `${entry.progress}%` : '';
+
+                return (
+                  <div
+key={entry.clientId ?? entry.documentId ?? entry.filename}
+                    className="flex items-center gap-3 px-3 py-2 rounded-md hover:bg-slate-50 transition-colors"
+                    style={{ background: entry.status === 'failed' ? 'rgba(239, 68, 68, 0.1)' : entry.status === 'cancelled' ? 'rgba(107, 114, 124, 0.1)' : 'transparent' }}
+                  >
+                    <div className="w-2 h-2 rounded-full" style={{ background: entry.status === 'failed' ? '#ef4444' : entry.status === 'cancelled' ? '#6b727c' : '#3b82f6' }} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium break-all">{entry.filename}</p>
+                      <p className="text-[10px] text-slate-500">{statusLabel}${stageLabel} ${progressText}</p>
+                    </div>
+                    <div className="flex gap-1">
+                      {entry.status !== 'failed' && entry.status !== 'cancelled' && entry.status !== 'completed' && (
+                        <button
+                          onClick={() => cancelUpload(entry)}
+                          className="icon-button rounded-md p-0.5 text-xs text-red-600 hover:bg-red-100"
+                          aria-label="Cancel"
+                        >
+                          <Icon name="x" />
+                        </button>
+                      )}
+                      {entry.status === 'uploading' || entry.status === 'queued' || entry.status === 'processing' || entry.status === 'extracting' || entry.status === 'chunking' || entry.status === 'embedding' || entry.status === 'indexing' && (
+                        <button
+                          onClick={() => retryUpload(entry)}
+                          className="icon-button rounded-md p-0.5 text-xs text-orange-600 hover:bg-orange-100"
+                          aria-label="Retry"
+                        >
+                          <Icon name="plus" />
+                        </button>
+                      )}
+                      {entry.dismissible && (
+                        <button
+                          onClick={() => dismissUpload(entry.clientId)}
+                          className="icon-button rounded-md p-0.5 text-xs text-slate-400 hover:bg-slate-100"
+                          aria-label="Dismiss"
+                        >
+                          <Icon name="x" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {completedEntries.length > 0 && (
+            <div className="px-4 py-2 text-[10px] text-slate-500">
+              {completedEntries.length} completed{completedEntries.length > 1 && 's'}
+            </div>
+          )}
+        </>
+      ) : null}
+
+      {uploadQueue.length === 0 && (
+        <button
+          onClick={() => clearCompletedUploads()}
+          className="fixed bottom-4 right-4 rounded-full bg-primary/10 px-3 py-2 text-sm text-primary hover:bg-primary/20 transition-colors"
+          aria-label="Clear completed"
+        >
+          Clear completed
+        </button>
+      )}
+    </div>
+  );
+};

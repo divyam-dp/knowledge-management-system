@@ -22,6 +22,14 @@ export default function Settings() {
           Email
           <input readOnly type="email" value={user?.email ?? ""} className={`${input} mt-1 w-full bg-slate-50`} />
         </label>
+        <label className="block text-sm">
+          User ID
+          <input readOnly value={user?.id ?? ""} className={`${input} mt-1 w-full bg-slate-50`} />
+        </label>
+        <label className="block text-sm">
+          Organization ID
+          <input readOnly value={user?.organization_id ?? ""} className={`${input} mt-1 w-full bg-slate-50`} />
+        </label>
         <div className="flex items-center justify-between text-sm">
           <span>Role</span>
           <RoleBadge role={role} />

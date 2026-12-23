@@ -8,8 +8,10 @@ export interface Item {
   scope: "mine" | "shared";
   ext?: string;
   size?: string;
+  sizeBytes?: number;
   owner: string;
   modified: string;
+  modifiedAt?: string;
   status?: Status;
   processingProgress?: number;
   processingStage?: string;
@@ -139,6 +141,7 @@ export interface DocumentDto {
   folder_id?: string | null;
   created_at: string;
   created_by: string;
+  owner_id?: string | null;
   status: string;
   processing_status?: string;
   processing_progress?: number;
@@ -153,13 +156,48 @@ export interface DocumentDto {
 export interface DocumentProcessingStatusDto {
   document_id: string;
   processing_status: string;
-  processing_progress: number;
-  processing_stage: string;
-  processing_message: string;
-  processing_error: string | null;
-  processing_started_at: string | null;
-  processing_completed_at: string | null;
+  processing_stage?: string | null;
+  processing_progress?: number | null;
+  processing_error?: string | null;
+  processing_job_id?: string | null;
   chunk_count: number;
+}
+
+export type UploadQueueStatus =
+  | 'selected'
+  | 'uploading'
+  | 'uploaded'
+  | 'failed'
+  | 'queued'
+  | 'processing'
+  | 'extracting'
+  | 'chunking'
+  | 'embedding'
+  | 'indexing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'retrying';
+
+export interface UploadQueueEntry {
+  clientId: string;
+  documentId?: string;
+  jobId?: string | null;
+  filename: string;
+  folderId: string | null;
+  folderName?: string;
+  status: UploadQueueStatus | string;
+  stage?: string | null;
+  progress?: number | null;
+  error?: string | null;
+  attempt?: number;
+  maxAttempts?: number;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  source: 'local' | 'server';
+  dismissible?: boolean;
 }
 
 /** Backend folder record (`FolderResponse`). */
@@ -170,6 +208,7 @@ export interface FolderDto {
   created_at: string;
   updated_at: string;
   created_by: string;
+  owner_id?: string | null;
   deleted_at?: string | null;
 }
 

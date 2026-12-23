@@ -71,50 +71,64 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   const hits = q ? items.filter((i) => !i.deleted && i.name.toLowerCase().includes(q.toLowerCase())).slice(0, 6) : [];
   const menu = "absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl bg-white/95 p-2 shadow-xl ring-1 ring-black/5 backdrop-blur-xl";
-  const hide = collapsed ? "md:hidden" : "";
+  const hide = collapsed ? "sm:hidden" : "";
 
   return (
-    <div className="flex h-screen bg-[radial-gradient(circle,rgba(0,0,0,0.07)_1px,transparent_1px)] [background-size:18px_18px]" onClick={() => setPop("")}>
-      {mobile && <div className="fixed inset-0 z-30 bg-black/20 md:hidden" onClick={() => setMobile(false)} />}
-      <nav className={`${mobile ? "fixed inset-y-0 left-0 z-40 flex" : "hidden md:flex"} w-64 shrink-0 flex-col border-r border-black/5 bg-white/80 backdrop-blur-xl transition-[width] duration-300 ${collapsed ? "md:w-[76px]" : "md:w-64"}`}>
-        <div className={`flex items-center gap-3 px-4 py-6 text-[15px] font-semibold tracking-tight ${collapsed ? "md:flex-col md:px-0" : ""}`}>
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-slate-900 text-sm text-white">K</span>
+    <div className="flex h-screen overflow-hidden bg-[radial-gradient(circle,rgba(0,0,0,0.07)_1px,transparent_1px)] [background-size:18px_18px]" onClick={() => setPop("")}>
+      {mobile && <div className="fixed inset-0 z-30 bg-black/20 sm:hidden" onClick={() => setMobile(false)} />}
+      <nav className={`${mobile ? "fixed inset-y-0 left-0 z-40 flex sm:relative sm:inset-auto sm:z-auto" : "hidden sm:flex"} min-h-0 w-64 shrink-0 flex-col overflow-hidden border-r border-black/5 bg-white/80 backdrop-blur-xl transition-[width] duration-300 sm:w-56 md:w-64 ${collapsed ? "sm:w-[76px]" : ""}`}>
+        <div className={`flex shrink-0 items-center gap-3 px-4 py-4 text-[15px] font-semibold tracking-tight ${collapsed ? "sm:flex-col sm:px-0" : ""}`}>
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-slate-900 text-sm text-white">K</span>
           <span className={hide}>KMS</span>
-          <button onClick={(e) => { e.stopPropagation(); setCollapsed(!collapsed); }} className={`hidden h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-black/[0.06] hover:text-slate-900 md:grid ${collapsed ? "" : "ml-auto"}`} aria-label="Toggle sidebar" title="Toggle sidebar"><Icon name="panel" /></button>
+          <button onClick={(e) => { e.stopPropagation(); setCollapsed(!collapsed); }} className={`hidden h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-black/[0.06] hover:text-slate-900 sm:grid ${collapsed ? "" : "ml-auto"}`} aria-label="Toggle sidebar" title="Toggle sidebar"><Icon name="panel" /></button>
         </div>
-        <ul className="flex-1 space-y-1.5 px-3 py-2">
+        <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-2">
           {NAV.map(([href, label, icon]) => {
             const on = href === "/" ? path === "/" : path.startsWith(href);
             return (
               <li key={href}>
                 <Link href={href} title={label} onClick={() => { setMobile(false); setPop(""); }}
-                  className={`flex items-center gap-3 rounded-2xl px-3 py-3 text-sm transition-colors ${collapsed ? "md:justify-center md:px-0" : ""} ${on ? "bg-black/[0.06] font-medium text-slate-900" : "text-slate-500 hover:bg-black/[0.04] hover:text-slate-900"}`}>
-                  <Icon name={icon} className={`h-5 w-5 shrink-0 ${on ? "text-[#0071e3]" : ""}`} />
+                  className={`flex items-center gap-3 rounded-xl px-3 py-1.5 text-[13px] transition-colors ${collapsed ? "sm:justify-center sm:px-0" : ""} ${on ? "bg-black/[0.06] font-medium text-slate-900" : "text-slate-500 hover:bg-black/[0.04] hover:text-slate-900"}`}>
+                  <Icon name={icon} className={`h-4 w-4 shrink-0 ${on ? "text-[#0071e3]" : ""}`} />
                   <span className={hide}>{label}</span>
                 </Link>
               </li>
             );
           })}
         </ul>
-        <div className="p-4">
+        <div className="shrink-0 p-3">
           {collapsed && (
             <div title={`${organizationName || "Organization"} · ${role}`}
-              className="mx-auto hidden h-10 w-10 place-items-center rounded-2xl bg-black/5 text-sm font-semibold md:grid">
+              className="mx-auto hidden h-10 w-10 place-items-center rounded-2xl bg-black/5 text-sm font-semibold sm:grid">
               {(organizationName || "O")[0].toUpperCase()}
             </div>
           )}
-          <div className={`rounded-2xl bg-black/[0.04] p-4 ${hide}`}>
-            <div aria-label="Organization" className="truncate rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-inset ring-black/10">
-              {organizationName || "Organization"}
+          <div className={`rounded-2xl bg-black/[0.04] p-3 ${hide}`}>
+            <div className="rounded-lg bg-white px-3 py-2 ring-1 ring-inset ring-black/10">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <div
+                  className="min-w-0 truncate text-sm font-medium"
+                  title={displayName || "Account"}
+                >
+                  {displayName || "Account"}
+                </div>
+                <RoleBadge role={role} />
+              </div>
+              <div
+                aria-label="Organization"
+                title={organizationName || "Organization"}
+                className="mt-1 truncate text-xs text-slate-500"
+              >
+                {organizationName || "Organization"}
+              </div>
             </div>
-            <div className="mt-3 flex items-center justify-between px-1 text-xs text-slate-500">Your role <RoleBadge role={role} /></div>
           </div>
         </div>
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 items-center gap-3 px-6 md:px-8">
-          <button onClick={(e) => { e.stopPropagation(); setMobile(true); }} className="grid h-9 w-9 place-items-center rounded-full text-slate-600 hover:bg-black/[0.06] md:hidden" aria-label="Open menu"><Icon name="list" /></button>
+        <header className="flex h-16 shrink-0 items-center gap-3 px-6 md:px-8">
+          <button onClick={(e) => { e.stopPropagation(); setMobile(true); }} className="grid h-9 w-9 place-items-center rounded-full text-slate-600 hover:bg-black/[0.06] sm:hidden" aria-label="Open menu"><Icon name="list" /></button>
           <button onClick={(e) => { e.stopPropagation(); setSearch(true); setPop(""); }} className="flex h-10 w-full max-w-xl items-center gap-2 rounded-full bg-black/[0.05] px-4 text-sm text-slate-500 transition hover:bg-black/[0.08]">
             <Icon name="search" className="h-4 w-4" /><span className="flex-1 text-left">Search</span>
             <kbd className="hidden text-[10px] text-slate-400 sm:inline">Ctrl K</kbd>
@@ -147,7 +161,7 @@ export default function Shell({ children }: { children: ReactNode }) {
             <button type="button" onClick={(e) => { e.stopPropagation(); clearError(); }} className="shrink-0 text-xs font-medium text-red-500 hover:text-red-700">Dismiss</button>
           </div>
         )}
-        <main className="flex-1 overflow-auto px-6 py-6 md:px-8 md:py-8">{children}</main>
+        <main className={`min-h-0 flex-1 ${path === "/" ? "overflow-visible" : "overflow-auto"} px-6 py-6 md:px-8 md:py-8`}>{children}</main>
       </div>
 
       <Inspector />
