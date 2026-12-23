@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import logging
+import re
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -62,3 +63,17 @@ app.include_router(
     api_router,
     prefix="/api/v1",
 )
+
+# Suppress access-log noise from the upload-queue polling endpoint (polled every
+# ~2.5s while jobs are active). Only successful (2xx) GET /documents/upload-queue
+# access lines are suppressed; errors, warnings, and every other API endpoint are
+# still logged normally. CORS preflight handling is untouched.
+
+_UPLOAD_QUEUE_ACCESS_RE = re.compile(r'/documents/upload-queue.*\s+2\d\d\b')
+
+
+class _UploadQueueAccessFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not bool(_UPLOAD_QUEUE_ACCESS_RE.search(record.getMessage()))
+
+logging.getLogger("uvicorn.access").addFilter(_UploadQueueAccessFilter())
