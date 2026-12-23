@@ -33,6 +33,9 @@ from app.schemas.documents import (
     PaginatedDocumentResponse,
     DocumentRenameRequest,
     DocumentMoveRequest,
+    UploadQueueResponse,
+    UploadQueueItemResponse,
+    DocumentActionResponse,
 )
 
 from app.validators.validators import (
@@ -57,6 +60,8 @@ from app.repositories.document_repository import (
     get_deleted_document_by_id,
     restore_document as restore_document_repository,
     permanently_delete_document as permanently_delete_document_repository,
+    set_document_processing_state,
+    get_documents_by_ids,
 )
 
 from app.repositories.document_chunk_repository import (
@@ -65,7 +70,13 @@ from app.repositories.document_chunk_repository import (
 )
 
 from app.repositories.folder_repository import get_folder_by_id
-from app.repositories.processing_job_repository import create_processing_job
+from app.repositories.processing_job_repository import (
+    create_processing_job,
+    get_job_for_document,
+    list_processing_jobs_for_user,
+    cancel_processing_job,
+    request_job_retry,
+)
 
 from app.repositories.resource_permission_repository import (
     get_resource_permission,
@@ -141,6 +152,7 @@ async def upload_documents(
         # Save original file locally.
         storage_result = await local_storage.save_file(file, extension)
 
+        now = datetime.now(timezone.utc)
         document = {
             "id": document_id,
             "name": original_filename,
@@ -149,10 +161,16 @@ async def upload_documents(
             "size": storage_result["size"],
             "folder_id": folder_id,
             "organization_id": organization_id,
-            "created_at": datetime.now(timezone.utc),
+            "created_at": now,
             "created_by": user_id,
             "status": "active",
-            "processing_status": "pending",
+            "processing_status": "queued",
+            "processing_stage": "queued",
+            "processing_progress": None,
+            "processing_error": None,
+            "processing_job_id": None,
+            "processing_started_at": None,
+            "processing_completed_at": None,
             "storage_filename": storage_result["storage_filename"],
             "storage_path": storage_result["storage_path"],
             "owner_id": user_id,
@@ -179,12 +197,27 @@ async def upload_documents(
 
         # Step 2: Create a background processing job.
         try:
-            await create_processing_job(document_id=document_id)
+            job = await create_processing_job(
+                document_id=document_id,
+                organization_id=organization_id,
+                created_by=user_id,
+            )
+            await set_document_processing_state(
+                document_id,
+                organization_id=organization_id,
+                status="queued",
+                stage="queued",
+                job_id=job["id"],
+            )
+            saved_document["processing_job_id"] = job["id"]
+            saved_document["processing_status"] = "queued"
+            saved_document["processing_stage"] = "queued"
             logger.info(
-            "PROCESSING JOB | CREATED SUCCESSFULLY | DOCUMENT: %s | ID: %s | STATUS: PENDING",
-            original_filename,
-            document_id,
-        )
+                "PROCESSING JOB | CREATED SUCCESSFULLY | DOCUMENT: %s | ID: %s | JOB: %s",
+                original_filename,
+                document_id,
+                job["id"],
+            )
         except Exception as exc:
             logger.exception(
                 "Failed to create processing job for document %s.",
@@ -356,6 +389,53 @@ async def get_deleted_document_details(
     return document
 
 @router.get(
+    "/upload-queue",
+    response_model=UploadQueueResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_upload_queue(
+    limit: int = Query(50, ge=1, le=100),
+    current_user: dict = Depends(get_current_user),
+):
+    jobs = await list_processing_jobs_for_user(
+        organization_id=current_user["organization_id"],
+        user_id=current_user["id"],
+        limit=limit,
+    )
+    document_ids = [job["document_id"] for job in jobs if job.get("document_id")]
+    docs = await get_documents_by_ids(
+        document_ids,
+        organization_id=current_user["organization_id"],
+    )
+    docs_by_id = {doc["id"]: doc for doc in docs}
+    items = []
+    for job in jobs:
+        doc = docs_by_id.get(job.get("document_id"))
+        if not doc:
+            continue
+        items.append(
+            {
+                "document_id": doc["id"],
+                "job_id": job.get("id"),
+                "filename": doc.get("name", "Unknown document"),
+                "folder_id": doc.get("folder_id"),
+                "status": job.get("status") or doc.get("processing_status", "pending"),
+                "stage": job.get("stage") or doc.get("processing_stage"),
+                "progress": doc.get("processing_progress"),
+                "error": job.get("last_error") or doc.get("processing_error"),
+                "attempt": int(job.get("attempts") or 0),
+                "max_attempts": int(job.get("max_attempts") or 0),
+                "created_at": job.get("created_at"),
+                "updated_at": job.get("updated_at"),
+                "started_at": job.get("started_at"),
+                "completed_at": job.get("completed_at"),
+                "cancelled_at": job.get("cancelled_at"),
+            }
+        )
+    return {"items": items}
+
+
+@router.get(
     "/{document_id}/processing-status",
     response_model=DocumentProcessingStatusResponse,
     status_code=status.HTTP_200_OK,
@@ -375,9 +455,13 @@ async def get_document_processing_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found",
         )
-        
+
     await ensure_can_read_document(current_user, document)
-    
+    job = await get_job_for_document(
+        document_id,
+        organization_id=current_user["organization_id"],
+    )
+
     # Retrieve stored chunks.
     chunks = await get_document_chunks(
         document_id,
@@ -386,8 +470,108 @@ async def get_document_processing_status(
 
     return {
         "document_id": document_id,
-        "processing_status": document.get("processing_status", "pending"),
+        "processing_status": (job or {}).get("status") or document.get("processing_status", "pending"),
+        "processing_stage": (job or {}).get("stage") or document.get("processing_stage"),
+        "processing_progress": document.get("processing_progress"),
+        "processing_error": (job or {}).get("last_error") or document.get("processing_error"),
+        "processing_job_id": (job or {}).get("id") or document.get("processing_job_id"),
         "chunk_count": len(chunks),
+    }
+
+
+@router.post(
+    "/{document_id}/processing/cancel",
+    response_model=DocumentActionResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def cancel_document_processing(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    document = await get_document_by_id(
+        document_id,
+        organization_id=current_user["organization_id"],
+    )
+    if document is None or document.get("is_deleted", False):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    await ensure_can_manage_document(current_user, document)
+
+    job = await get_job_for_document(document_id, organization_id=current_user["organization_id"])
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No processing job found for this document")
+    cancelled = await cancel_processing_job(job["id"], organization_id=current_user["organization_id"])
+    if cancelled is None:
+        # Idempotent: if already terminal, return current state.
+        job = await get_job_for_document(document_id, organization_id=current_user["organization_id"])
+        return {
+            "message": "Processing job is not cancellable in its current state.",
+            "document_id": document_id,
+            "job_id": (job or {}).get("id"),
+            "processing_status": (job or {}).get("status"),
+        }
+
+    await set_document_processing_state(
+        document_id,
+        organization_id=current_user["organization_id"],
+        status="cancelled",
+        stage="cancelled",
+        job_id=cancelled["id"],
+        completed_at=datetime.now(timezone.utc),
+    )
+    return {
+        "message": "Processing cancelled.",
+        "document_id": document_id,
+        "job_id": cancelled["id"],
+        "processing_status": "cancelled",
+    }
+
+
+@router.post(
+    "/{document_id}/processing/retry",
+    response_model=DocumentActionResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def retry_document_processing(
+    document_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    document = await get_document_by_id(
+        document_id,
+        organization_id=current_user["organization_id"],
+    )
+    if document is None or document.get("is_deleted", False):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    await ensure_can_manage_document(current_user, document)
+
+    job = await get_job_for_document(document_id, organization_id=current_user["organization_id"])
+    if not job:
+        # Create a fresh job if missing.
+        job = await create_processing_job(
+            document_id=document_id,
+            organization_id=current_user["organization_id"],
+            created_by=current_user["id"],
+        )
+    else:
+        retried = await request_job_retry(job["id"], organization_id=current_user["organization_id"])
+        if retried is None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only failed or cancelled jobs can be retried.")
+        job = retried
+
+    await set_document_processing_state(
+        document_id,
+        organization_id=current_user["organization_id"],
+        status="queued",
+        stage="queued",
+        progress=0,
+        error=None,
+        job_id=job["id"],
+        reset_timestamps=True,
+    )
+    return {
+        "message": "Processing queued for retry.",
+        "document_id": document_id,
+        "job_id": job["id"],
+        "processing_status": "queued",
     }
 
 # 6. DOWNLOAD ACTIVE DOCUMENT BY NAME
@@ -654,6 +838,19 @@ async def delete_document(
             detail="Active document not found",
         )
 
+    # Cancel any in-flight processing so a worker cannot reindex a deleted doc.
+    job = await get_job_for_document(document_id, organization_id=organization_id)
+    if job:
+        await cancel_processing_job(job["id"], organization_id=organization_id)
+        await set_document_processing_state(
+            document_id,
+            organization_id=organization_id,
+            status="cancelled",
+            stage="cancelled",
+            job_id=job.get("id"),
+            completed_at=datetime.now(timezone.utc),
+        )
+
     return {
         "message": "Document moved to bin successfully",
         "document_id": deleted_document["id"],
@@ -773,8 +970,14 @@ async def permanently_delete_document_from_bin(
             detail="Multiple deleted documents have this filename. Permanent deletion is ambiguous.",
         )
 
+    # Cancel any in-flight processing before permanent deletion.
+    doc_id = documents[0]["id"]
+    job = await get_job_for_document(doc_id, organization_id=organization_id)
+    if job:
+        await cancel_processing_job(job["id"], organization_id=organization_id)
+
     result = await permanently_delete_document_repository(
-        documents[0]["id"],
+        doc_id,
         organization_id=organization_id,
     )
 

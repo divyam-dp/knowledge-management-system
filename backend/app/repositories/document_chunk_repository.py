@@ -69,6 +69,7 @@ async def replace_document_chunks(
     chunks: list[dict],
     organization_id: str | None = None,
     uploader_id: str | None = None,
+    session=None,
 ) -> int:
     # Replace existing chunks for a document idempotently.
     # Chunk IDs are derived from the document id and chunk index so retries
@@ -139,7 +140,7 @@ async def replace_document_chunks(
     if chunk_ids:
         stale_query["id"] = {"$nin": chunk_ids}
 
-    await collection.delete_many(stale_query)
+    await collection.delete_many(stale_query, session=session)
 
     if documents:
         await collection.bulk_write(
@@ -153,7 +154,8 @@ async def replace_document_chunks(
                     upsert=True,
                 )
                 for document in documents
-            ]
+            ],
+            session=session,
         )
 
     return len(documents)

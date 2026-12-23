@@ -1,352 +1,318 @@
-import asyncio
+﻿import asyncio
 import logging
 import os
 import socket
+from datetime import datetime, timezone
 from uuid import uuid4
 
-from app.db.mongodb import (
-    connect_to_mongodb,
-    close_mongodb_connection,
-    get_database,
-)
+from app.db.mongodb import connect_to_mongodb, close_mongodb_connection, get_database
 from app.repositories.processing_job_repository import (
     claim_next_job,
     mark_job_completed,
     mark_job_failed,
+    recover_stale_jobs_on_startup,
+    renew_job_lease,
+    update_job_stage,
+    is_job_cancelled,
+    get_processing_job_by_id,
 )
-
-from app.repositories.document_repository import get_document_by_id
+from app.repositories.document_repository import get_document_by_id, set_document_processing_state
 from app.repositories.document_chunk_repository import replace_document_chunks
 from app.services.document_extractor import extract_text_structure
-from app.services.embedding_service import (
-    EMBEDDING_DIMENSION,
-    encode_documents,
-)
+from app.services.embedding_service import EMBEDDING_DIMENSION, encode_documents
 from app.services.text_chunker import structure_aware_chunk
 
 logger = logging.getLogger(__name__)
-
-DOCUMENT_COLLECTION = "documents"
-POLL_INTERVAL_SECONDS = 5
+POLL_INTERVAL_SECONDS = 3
 
 
 def generate_worker_id() -> str:
-    # Generate a unique ID for this worker process.
     return f"{socket.gethostname()}-{os.getpid()}-{uuid4().hex[:8]}"
 
 
-async def update_document_processing_status(
+async def _ensure_active(job_id: str, worker_id: str, document_id: str) -> dict:
+    job = await get_processing_job_by_id(job_id)
+    if not job or job.get("worker_id") != worker_id:
+        raise RuntimeError(f"Worker {worker_id} no longer owns job {job_id}.")
+    if job.get("status") == "cancelled":
+        raise RuntimeError("CANCELLED")
+    doc = await get_document_by_id(document_id)
+    if not doc or doc.get("is_deleted"):
+        raise RuntimeError("CANCELLED")
+    return doc
+
+
+async def _set_stage(
+    job_id: str,
+    worker_id: str,
     document_id: str,
-    processing_status: str,
-) -> bool:
-    # Update the processing status of a document.
-    collection = get_database()[DOCUMENT_COLLECTION]
-
-    result = await collection.update_one(
-        {"_id": document_id},
-        {"$set": {"processing_status": processing_status}},
-    )
-
-    return result.matched_count == 1
-
-
-async def process_document(document_id: str) -> dict:
-    # Retrieve document metadata.
-    document = await get_document_by_id(document_id)
-
-    if not document:
-        raise ValueError(f"Document not found: {document_id}")
-
-    organization_id = document.get("organization_id")
-
-    if not organization_id:
-        raise ValueError(
-            "Document organization ID is missing."
-        )
-
-    filename = document.get("name", "Unknown document")
-    storage_path = document.get("storage_path")
-
-    if not storage_path:
-        raise ValueError("Document storage path is missing.")
-
-    logger.info(
-        "DOCUMENT EXTRACTION | STARTED | %s | ID: %s",
-        filename,
+    stage: str,
+    progress: int | None = None,
+) -> None:
+    doc = await _ensure_active(job_id, worker_id, document_id)
+    now = datetime.now(timezone.utc)
+    ok = await update_job_stage(job_id, worker_id, stage=stage, status=stage)
+    if not ok:
+        raise RuntimeError(f"Worker {worker_id} no longer owns job {job_id}.")
+    await set_document_processing_state(
         document_id,
+        organization_id=doc.get("organization_id"),
+        status=stage,
+        stage=stage,
+        progress=progress,
+        job_id=job_id,
+        started_at=now,
     )
 
-    sections = extract_text_structure(storage_path)
+# Renew the job lease well before the default (300s) lease TTL expires so
+# long-running extraction, embedding, or indexing operations keep ownership.
+_LEASE_HEARTBEAT_INTERVAL_SECONDS = 30
 
-    if not sections:
-        raise ValueError("No extractable content found in the document.")
 
-    logger.info(
-        "DOCUMENT EXTRACTION | SUCCESS | %s | SECTIONS: %s",
-        filename,
-        len(sections),
-    )
+async def _lease_heartbeat(
+    job_id: str, worker_id: str, lost_lease: asyncio.Event
+) -> None:
+    """Renew the job lease periodically while the job runs.
 
-    chunks = structure_aware_chunk(
-        sections=sections,
-        document_id=document_id,
-    )
+    Sets ``lost_lease`` when renewal fails (worker no longer owns the job or
+    the lease expired) so the owning worker stops work and never publishes
+    stale chunks or overwrites terminal state.
+    """
+    while not lost_lease.is_set():
+        try:
+            renewed = await renew_job_lease(job_id, worker_id)
+        except Exception:
+            logger.exception(
+                "LEASE RENEWAL ERROR | JOB: %s | WORKER: %s", job_id, worker_id
+            )
+            renewed = False
+        if not renewed:
+            logger.warning(
+                "LEASE RENEWAL FAILED | JOB: %s | WORKER: %s", job_id, worker_id
+            )
+            lost_lease.set()
+            return
+        # Wait for the next renewal, but wake immediately if lost_lease is set.
+        try:
+            await asyncio.wait_for(
+                lost_lease.wait(), timeout=_LEASE_HEARTBEAT_INTERVAL_SECONDS
+            )
+        except asyncio.TimeoutError:
+            continue  # time to renew the lease again
 
-    if not chunks:
-        raise ValueError(
-            "No meaningful text chunks were generated from the document."
-        )
-
-    logger.info(
-        "DOCUMENT CHUNKING | SUCCESS | %s | CHUNKS GENERATED: %s",
-        filename,
-        len(chunks),
-    )
-
-    texts = [chunk["content"] for chunk in chunks]
-
-    embeddings = await asyncio.to_thread(encode_documents, texts)
-
-    if len(embeddings) != len(chunks):
-        raise RuntimeError(
-            f"Embedding count mismatch: generated {len(chunks)} chunks, "
-            f"encoded {len(embeddings)} embeddings."
-        )
-
-    if any(
-        len(embedding) != EMBEDDING_DIMENSION
-        for embedding in embeddings
-    ):
-        raise RuntimeError(
-            "Generated embedding dimension does not match "
-            f"{EMBEDDING_DIMENSION}."
-        )
-
-    embedded_chunks = [
-        {**chunk, "embedding": embedding}
-        for chunk, embedding in zip(chunks, embeddings)
-    ]
-
-    logger.info(
-        "DOCUMENT EMBEDDING | SUCCESS | %s | EMBEDDINGS: %s",
-        filename,
-        len(embeddings),
-    )
-
-    stored_count = await replace_document_chunks(
-        document_id=document_id,
-        chunks=embedded_chunks,
-        organization_id=organization_id,
-        uploader_id=(
-            document.get("uploaded_by")
-            or document.get("owner_id")
-            or document.get("created_by")
-        ),
-    )
-
-    if stored_count != len(chunks):
-        raise RuntimeError(
-            f"Chunk storage mismatch: generated {len(chunks)}, "
-            f"stored {stored_count}."
-        )
-
-    logger.info(
-        "CHUNK STORAGE | SUCCESS | %s | STORED: %s/%s",
-        filename,
-        stored_count,
-        len(chunks),
-    )
-
-    return {
-        "filename": filename,
-        "section_count": len(sections),
-        "chunk_count": len(chunks),
-        "stored_count": stored_count,
-    }
 
 async def process_job(job: dict, worker_id: str) -> None:
     job_id = job["id"]
     document_id = job["document_id"]
+    organization_id: str | None = None
+    lost_lease = asyncio.Event()
+    heartbeat_task: asyncio.Task | None = None
 
     try:
-        updated = await update_document_processing_status(
-            document_id,
-            "processing",
+        # Renew the lease periodically while the job runs so long-running
+        # extraction, embedding, or indexing operations do not lose ownership.
+        heartbeat_task = asyncio.create_task(
+            _lease_heartbeat(job_id, worker_id, lost_lease)
         )
 
-        if not updated:
-            raise ValueError(
-                f"Document {document_id} does not exist in the documents collection."
-            )
+        await _set_stage(job_id, worker_id, document_id, "extracting", progress=10)
+        doc = await get_document_by_id(document_id)
+        if not doc:
+            raise ValueError(f"Document not found: {document_id}")
+        organization_id = doc.get("organization_id")
+        if not organization_id:
+            raise ValueError("Document organization ID is missing.")
+        storage_path = doc.get("storage_path")
+        filename = doc.get("name", "Unknown document")
+        if not storage_path:
+            raise ValueError("Document storage path is missing.")
 
-        logger.info(
-            "DOCUMENT STATUS | ID: %s | PENDING -> PROCESSING",
-            document_id,
+        sections = extract_text_structure(storage_path)
+        if not sections:
+            raise ValueError("No extractable content found in the document.")
+        if lost_lease.is_set():
+            return
+        await _ensure_active(job_id, worker_id, document_id)
+
+        await _set_stage(job_id, worker_id, document_id, "chunking", progress=25)
+        chunks = structure_aware_chunk(sections=sections, document_id=document_id)
+        if not chunks:
+            raise ValueError("No meaningful text chunks were generated from the document.")
+        if lost_lease.is_set():
+            return
+        await _ensure_active(job_id, worker_id, document_id)
+
+        await _set_stage(job_id, worker_id, document_id, "embedding", progress=40)
+        texts = [chunk["content"] for chunk in chunks]
+        embeddings = await asyncio.to_thread(encode_documents, texts)
+        if len(embeddings) != len(chunks):
+            raise RuntimeError(f"Embedding count mismatch: generated {len(chunks)} chunks, encoded {len(embeddings)} embeddings.")
+        if any(len(embedding) != EMBEDDING_DIMENSION for embedding in embeddings):
+            raise RuntimeError(f"Generated embedding dimension does not match {EMBEDDING_DIMENSION}.")
+        embedded_chunks = [{**chunk, "embedding": embedding} for chunk, embedding in zip(chunks, embeddings)]
+        if lost_lease.is_set():
+            return
+        await _ensure_active(job_id, worker_id, document_id)
+
+        # Publish chunks and mark the job completed inside a transaction so a
+        # cancelled, deleted, or ownership-lost job cannot publish stale chunks.
+        published = await _publish_chunks_and_complete(
+            job_id=job_id,
+            worker_id=worker_id,
+            document_id=document_id,
+            organization_id=organization_id,
+            embedded_chunks=embedded_chunks,
+            doc=doc,
+            lost_lease=lost_lease,
         )
-
-        result = await process_document(document_id)
-
-        completed = await mark_job_completed(job_id, worker_id)
-
-        if not completed:
-            raise RuntimeError(
-                f"Worker {worker_id} no longer owns job {job_id}."
-            )
-
-        updated = await update_document_processing_status(
-            document_id,
-            "completed",
-        )
-
-        if not updated:
-            logger.error(
-                "DOCUMENT STATUS UPDATE FAILED | ID: %s | "
-                "JOB: %s ALREADY COMPLETED",
-                document_id,
-                job_id,
-            )
+        if not published:
+            # Ownership lost or cancellation detected: do not mark complete.
             return
 
-        logger.info(
-            "DOCUMENT STATUS | ID: %s | PROCESSING -> COMPLETED",
+        await set_document_processing_state(
             document_id,
+            organization_id=organization_id,
+            status="completed",
+            stage="completed",
+            progress=100,
+            job_id=job_id,
+            completed_at=datetime.now(timezone.utc),
         )
-
-        logger.info(
-            "JOB STATUS | ID: %s | PROCESSING -> COMPLETED",
-            job_id,
-        )
-
-        logger.info(
-            "DOCUMENT PROCESS | %s | ID: %s | "
-            "EXTRACTED: %s SECTIONS | CHUNKED: %s | "
-            "STORED: %s/%s | COMPLETED",
-            result["filename"],
-            document_id,
-            result["section_count"],
-            result["chunk_count"],
-            result["stored_count"],
-            result["chunk_count"],
-        )
+        logger.info("DOCUMENT PROCESS | %s | ID: %s | CHUNKS: %s | COMPLETED", filename, document_id, len(embedded_chunks))
 
     except Exception as exc:
-        logger.exception(
-            "DOCUMENT PROCESSING FAILED | DOCUMENT: %s | JOB: %s",
-            document_id,
-            job_id,
-        )
-
-        failed = await mark_job_failed(
-            job_id,
-            worker_id,
-            str(exc),
-        )
-
-        if not failed:
-            logger.warning(
-                "JOB FAILURE UPDATE FAILED | JOB: %s | "
-                "WORKER MAY NO LONGER OWN THIS JOB",
-                job_id,
-            )
+        if str(exc) == "CANCELLED" or await is_job_cancelled(job_id):
+            logger.info("JOB CANCELLED | JOB: %s | DOCUMENT: %s", job_id, document_id)
+            # Don't overwrite cancelled status.
             return
-
-        collection = get_database()["processing_jobs"]
-        updated_job = await collection.find_one({"id": job_id})
-
-        job_status = (
-            updated_job.get("status", "unknown")
-            if updated_job
-            else "unknown"
-        )
-
-        document_status = (
-            "failed" if job_status == "failed" else "pending"
-        )
-
-        updated = await update_document_processing_status(
-            document_id,
-            document_status,
-        )
-
-        if updated:
-            logger.info(
-                "DOCUMENT STATUS | ID: %s | PROCESSING -> %s",
+        logger.exception("DOCUMENT PROCESSING FAILED | DOCUMENT: %s | JOB: %s", document_id, job_id)
+        failed = await mark_job_failed(job_id, worker_id, str(exc))
+        if not failed:
+            logger.warning("JOB FAILURE UPDATE FAILED | JOB: %s | WORKER MAY NO LONGER OWN THIS JOB", job_id)
+            return
+        updated_job = await get_processing_job_by_id(job_id)
+        job_status = (updated_job or {}).get("status", "failed")
+        if job_status in {"pending", "queued", "retrying"}:
+            await set_document_processing_state(
                 document_id,
-                document_status.upper(),
+                organization_id=organization_id,
+                status="queued",
+                stage="queued",
+                progress=0,
+                job_id=job_id,
+                error=str(exc)[:500],
+                reset_timestamps=True,
             )
         else:
-            logger.error(
-                "DOCUMENT STATUS UPDATE FAILED | ID: %s | TARGET: %s",
+            await set_document_processing_state(
                 document_id,
-                document_status.upper(),
+                organization_id=organization_id,
+                status="failed",
+                stage="failed",
+                progress=0,
+                job_id=job_id,
+                error=str(exc)[:500],
+                completed_at=datetime.now(timezone.utc),
+                reset_timestamps=True,
             )
+    finally:
+        # Cleanly stop and await the heartbeat task; never orphan it.
+        if heartbeat_task is not None:
+            lost_lease.set()
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.exception("HEARTBEAT TASK ERROR | JOB: %s", job_id)
 
-        if job_status == "pending":
-            logger.warning(
-                "JOB STATUS | ID: %s | FAILED ATTEMPT | "
-                "PENDING RETRY",
-                job_id,
+
+async def _publish_chunks_and_complete(
+    job_id: str,
+    worker_id: str,
+    document_id: str,
+    organization_id: str,
+    embedded_chunks: list[dict],
+    doc: dict,
+    lost_lease: asyncio.Event,
+) -> bool:
+    """Atomically publish chunks and mark the job completed within a transaction.
+
+    Returns True when chunks are published and the job is marked completed.
+    Returns False if ownership was lost or the job was cancelled, in which case
+    no chunks are published and the job is not marked completed or failed by
+    this worker (a worker that lost ownership must not overwrite terminal state).
+    """
+    database = get_database()
+    session = database.client.start_session()
+    try:
+        await session.start_transaction()
+        try:
+            job = await get_processing_job_by_id(job_id, session=session)
+            if not job or job.get("worker_id") != worker_id:
+                logger.warning("OWNERSHIP LOST BEFORE PUBLISH | JOB: %s", job_id)
+                await session.abort_transaction()
+                return False
+            if job.get("status") == "cancelled":
+                logger.warning("JOB CANCELLED BEFORE PUBLISH | JOB: %s", job_id)
+                await session.abort_transaction()
+                return False
+            if lost_lease.is_set():
+                await session.abort_transaction()
+                return False
+
+            stored_count = await replace_document_chunks(
+                document_id=document_id,
+                chunks=embedded_chunks,
+                organization_id=organization_id,
+                uploader_id=(doc.get("uploaded_by") or doc.get("owner_id") or doc.get("created_by")),
+                session=session,
             )
-        elif job_status == "failed":
-            logger.error(
-                "JOB STATUS | ID: %s | FAILED FINAL | "
-                "RETRIES EXHAUSTED | ERROR: %s",
-                job_id,
-                str(exc),
-            )
-        else:
-            logger.error(
-                "JOB STATUS | ID: %s | STATUS: %s",
-                job_id,
-                job_status.upper(),
-            )
+            if stored_count != len(embedded_chunks):
+                await session.abort_transaction()
+                return False
+
+            completed = await mark_job_completed(job_id, worker_id, session=session)
+            if not completed:
+                logger.warning("COMPLETION REJECTED | JOB: %s | WORKER LOST OWNERSHIP", job_id)
+                await session.abort_transaction()
+                return False
+
+            await session.commit_transaction()
+            return True
+        except Exception:
+            await session.abort_transaction()
+            raise
+    finally:
+        await session.end_session()
 
 async def run_worker() -> None:
     worker_id = generate_worker_id()
-
     logger.info("WORKER STARTED | ID: %s", worker_id)
-
     await connect_to_mongodb()
-
-    logger.info("MONGODB CONNECTED | SUCCESS")
-    logger.info("DOCUMENT INDEXES | INITIALIZED")
-    logger.info("PROCESSING JOB INDEXES | INITIALIZED")
-
+    recovered = await recover_stale_jobs_on_startup()
+    if recovered:
+        logger.info("WORKER RECOVERY | REQUEUED STALE JOBS: %s", recovered)
     waiting_logged = False
-
     try:
         while True:
             job = await claim_next_job(worker_id)
-
             if job is None:
                 if not waiting_logged:
                     logger.info("WORKER STATUS | WAITING FOR UPLOADS")
                     waiting_logged = True
-
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
-
             waiting_logged = False
-
-            logger.info(
-                "JOB CLAIMED | Job: %s | Document: %s",
-                job["id"],
-                job["document_id"],
-            )
-
+            logger.info("JOB CLAIMED | Job: %s | Document: %s", job["id"], job["document_id"])
             await process_job(job, worker_id)
-
     finally:
         await close_mongodb_connection()
         logger.info("WORKER STOPPED | MongoDB connection closed")
 
-if __name__ == "__main__":
-    # Configure logging for the standalone worker process.
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
-    )
 
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
     try:
         asyncio.run(run_worker())
     except KeyboardInterrupt:
