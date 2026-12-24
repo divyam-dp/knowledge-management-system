@@ -168,12 +168,10 @@ async def claim_next_job(
     # Atomically claim the oldest available job.
     # Also allows another worker to reclaim a job whose lease has expired.
     if not worker_id or not worker_id.strip():
+        raise ValueError("worker_id is required")
 
-    async def claim_next_job(worker_id: str, lease_seconds: int = DEFAULT_LEASE_SECONDS) -> dict | None:
-        if not worker_id.strip():
-            raise ValueError("worker_id is required")
-        if lease_seconds < 1:
-            raise ValueError("lease_seconds must be at least 1")
+    if lease_seconds < 1:
+        raise ValueError("lease_seconds must be at least 1")
         collection = get_database()[COLLECTION_NAME]
         now = datetime.now(timezone.utc)
         lease_expires_at = now + timedelta(seconds=lease_seconds)
@@ -331,6 +329,49 @@ async def cancel_processing_job(job_id: str, *, organization_id: str | None = No
         {"$set": {"status": "cancelled", "stage": "cancelled", "cancelled_at": now, "updated_at": now, "worker_id": None, "lease_expires_at": None}},
         return_document=ReturnDocument.AFTER,
     )
+
+async def cancel_processing_jobs_for_organization(
+    organization_id: str,
+    *,
+    reason: str = "Cancelled by user",
+) -> int:
+    """Cancel all cancellable processing jobs for an organization (the queue).
+
+    Cancels pending, queued, retrying, and actively-processing jobs so the
+    frontend can clear the processing queue in one call.
+    """
+    if not organization_id:
+        raise ValueError("organization_id is required")
+    collection = get_database()[COLLECTION_NAME]
+    now = datetime.now(timezone.utc)
+    cancellable_statuses = [
+        "pending",
+        "queued",
+        "retrying",
+        "processing",
+        "extracting",
+        "chunking",
+        "embedding",
+        "indexing",
+    ]
+    result = await collection.update_many(
+        {
+            "organization_id": organization_id,
+            "status": {"$in": cancellable_statuses},
+        },
+        {
+            "$set": {
+                "status": "cancelled",
+                "stage": "cancelled",
+                "cancelled_at": now,
+                "cancellation_reason": reason[:500],
+                "updated_at": now,
+                "worker_id": None,
+                "lease_expires_at": None,
+            }
+        },
+    )
+    return result.modified_count
 
 async def cancel_owned_processing_job(job_id: str, worker_id: str) -> bool:
     now = datetime.now(timezone.utc)

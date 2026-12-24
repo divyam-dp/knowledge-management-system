@@ -75,6 +75,7 @@ from app.repositories.processing_job_repository import (
     get_job_for_document,
     list_processing_jobs_for_user,
     cancel_processing_job,
+    cancel_processing_jobs_for_organization,
     request_job_retry,
 )
 
@@ -527,6 +528,32 @@ async def cancel_document_processing(
 
 
 @router.post(
+    "/processing/cancel-queue",
+    response_model=DocumentActionResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def cancel_processing_queue(
+    current_user: dict = Depends(get_current_user),
+):
+    """Cancel all cancellable processing jobs for the current organization's queue.
+
+    Intended for the frontend "clear queue" action. Cancels pending, queued,
+    retrying, and actively-processing jobs owned by the organization.
+    """
+    organization_id = current_user["organization_id"]
+    cancelled_count = await cancel_processing_jobs_for_organization(
+        organization_id,
+        reason="Cancelled by user via queue",
+    )
+    return {
+        "message": f"Cancelled {cancelled_count} queued processing job(s).",
+        "document_id": "",
+        "job_id": None,
+        "processing_status": "cancelled",
+    }
+
+
+@router.post(
     "/{document_id}/processing/retry",
     response_model=DocumentActionResponse,
     status_code=status.HTTP_200_OK,
@@ -970,7 +997,7 @@ async def permanently_delete_document_from_bin(
     resolved_document_id = document["id"]
 
     # Cancel any in-flight processing before permanent deletion.
-    doc_id = documents[0]["id"]
+    doc_id = resolved_document_id
     job = await get_job_for_document(doc_id, organization_id=organization_id)
     if job:
         await cancel_processing_job(job["id"], organization_id=organization_id)

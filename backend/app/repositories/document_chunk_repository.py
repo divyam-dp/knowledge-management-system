@@ -186,11 +186,75 @@ async def replace_document_chunks(
             },
         )
 
-    await collection.delete_many(stale_query, session=session)
+        stale_query = {
+            "document_id": document_id,
+            "organization_id": organization_id,
+            "id": {"$nin": chunk_ids},
+        }
+        await collection.delete_many(stale_query, session=session)
 
-    if documents:
-        await collection.bulk_write(
-            [
+        if documents:
+            await collection.bulk_write(
+                [
+                    ReplaceOne(
+                        {
+                            "id": document["id"],
+                            "organization_id": organization_id,
+                        },
+                        document,
+                        upsert=True,
+                    )
+                    for document in documents
+                ],
+                session=session,
+            )
+
+            if ownership.matched_count != 1:
+                raise RuntimeError(
+                    f"Worker no longer owns processing job {job_id}."
+                )
+
+            # Preserve original creation timestamps when chunks exist.
+            existing_cursor = collection.find(
+                {
+                    "document_id": document_id,
+                    "organization_id": organization_id,
+                    "id": {"$in": chunk_ids},
+                },
+                {
+                    "id": 1,
+                    "created_at": 1,
+                },
+                session=session,
+            )
+
+            existing_chunks = await existing_cursor.to_list(
+                length=None
+            )
+
+            existing_created_at = {
+                item["id"]: item.get("created_at", now)
+                for item in existing_chunks
+            }
+
+            for document in documents:
+                document["created_at"] = existing_created_at.get(
+                    document["id"],
+                    now,
+                )
+
+            # Remove obsolete chunks within the same transaction.
+            await collection.delete_many(
+                {
+                    "document_id": document_id,
+                    "organization_id": organization_id,
+                    "id": {"$nin": chunk_ids},
+                },
+                session=session,
+            )
+
+            # Replace or insert the current generation of chunks.
+            operations = [
                 ReplaceOne(
                     {
                         "id": document["id"],
@@ -200,75 +264,16 @@ async def replace_document_chunks(
                     upsert=True,
                 )
                 for document in documents
-            ],
-            session=session,
-        )
+            ]
 
-        if ownership.matched_count != 1:
-            raise RuntimeError(
-                f"Worker no longer owns processing job {job_id}."
-            )
+            if operations:
+                await collection.bulk_write(
+                    operations,
+                    ordered=True,
+                    session=session,
+                )
 
-        # Preserve original creation timestamps when chunks exist.
-        existing_cursor = collection.find(
-            {
-                "document_id": document_id,
-                "organization_id": organization_id,
-                "id": {"$in": chunk_ids},
-            },
-            {
-                "id": 1,
-                "created_at": 1,
-            },
-            session=session,
-        )
-
-        existing_chunks = await existing_cursor.to_list(
-            length=None
-        )
-
-        existing_created_at = {
-            item["id"]: item.get("created_at", now)
-            for item in existing_chunks
-        }
-
-        for document in documents:
-            document["created_at"] = existing_created_at.get(
-                document["id"],
-                now,
-            )
-
-        # Remove obsolete chunks within the same transaction.
-        await collection.delete_many(
-            {
-                "document_id": document_id,
-                "organization_id": organization_id,
-                "id": {"$nin": chunk_ids},
-            },
-            session=session,
-        )
-
-        # Replace or insert the current generation of chunks.
-        operations = [
-            ReplaceOne(
-                {
-                    "id": document["id"],
-                    "organization_id": organization_id,
-                },
-                document,
-                upsert=True,
-            )
-            for document in documents
-        ]
-
-        if operations:
-            await collection.bulk_write(
-                operations,
-                ordered=True,
-                session=session,
-            )
-
-        return len(documents)
+            return len(documents)
 
     async with await client.start_session() as session:
         stored_count = await session.with_transaction(

@@ -107,6 +107,6 @@ class UploadQueueResponse(BaseModel):
 
 class DocumentActionResponse(BaseModel):
     message: str
-    document_id: str
+    document_id: str = ""
     job_id: str | None = None
     processing_status: str | None = None

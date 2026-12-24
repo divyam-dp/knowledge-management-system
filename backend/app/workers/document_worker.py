@@ -124,6 +124,30 @@ async def _set_stage(
 
     return result.matched_count == 1
 
+
+async def update_document_processing_status(
+    document_id: str,
+    processing_status: str,
+) -> bool:
+    """Update a document's processing_status field."""
+
+    collection = get_database()[DOCUMENT_COLLECTION]
+
+    result = await collection.update_one(
+        {
+            "_id": document_id,
+            "is_deleted": {"$ne": True},
+        },
+        {
+            "$set": {
+                "processing_status": processing_status,
+            }
+        },
+    )
+
+    return result.matched_count == 1
+
+
 async def process_document(
     document_id: str,
     job_id: str,
@@ -160,26 +184,7 @@ async def process_document(
             "Document storage path is missing."
         )
 
-    logger.info(
-        "DOCUMENT EXTRACTION | STARTED | %s | ID: %s",
-        filename,
-        stage: str,
-        progress: int | None = None,
-    ) -> None:
-        doc = await _ensure_active(job_id, worker_id, document_id)
-        now = datetime.now(timezone.utc)
-        ok = await update_job_stage(job_id, worker_id, stage=stage, status=stage)
-        if not ok:
-            raise RuntimeError(f"Worker {worker_id} no longer owns job {job_id}.")
-        await set_document_processing_state(
-        document_id,
-        organization_id=doc.get("organization_id"),
-        status=stage,
-        stage=stage,
-        progress=progress,
-        job_id=job_id,
-        started_at=now,
-    )
+
 
     # Run synchronous extraction outside the event loop.
     sections = await asyncio.to_thread(
@@ -555,6 +560,9 @@ async def process_job(
         if updated:
             logger.info(
                 "DOCUMENT STATUS | ID: %s | PROCESSING -> %s",
+                document_id,
+                document_status,
+            )
         if await is_job_cancelled(job_id):
             logger.info("JOB CANCELLED | JOB: %s | DOCUMENT: %s", job_id, document_id)
             return
@@ -609,20 +617,13 @@ async def process_job(
         # Cleanly stop and await the heartbeat task; never orphan it.
         if heartbeat_task is not None:
             lost_lease.set()
+            heartbeat_task.cancel()
             try:
                 await heartbeat_task
             except asyncio.CancelledError:
                 pass
             except Exception:
                 logger.exception("HEARTBEAT TASK ERROR | JOB: %s", job_id)
-    finally:
-        if heartbeat_task is not None:
-            heartbeat_task.cancel()
-
-            try:
-                await heartbeat_task
-            except asyncio.CancelledError:
-                pass
 
 async def _publish_chunks_and_complete(
     job_id: str,
@@ -682,7 +683,7 @@ async def _publish_chunks_and_complete(
             raise
     finally:
         await session.end_session()
->>>>>>> origin/feature/rag-implementation
+
 
 async def run_worker() -> None:
     """Continuously poll and process pending document jobs."""
@@ -769,25 +770,6 @@ async def run_worker() -> None:
         logger.info(
             "WORKER STOPPED | MongoDB connection closed"
         )
-
-if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format=(
-            "%(asctime)s | %(levelname)s | "
-            "%(name)s | %(message)s"
-        ),
-    )
-    logger.info("JOB CLAIMED | Job: %s | Document: %s", job["id"], job["document_id"])
-    # Drain a claimed job before shutdown so its lease and heartbeat remain valid.
-    await process_job(job, worker_id)
-    finally:
-        try:
-            for signum in installed_signals:
-                signal.signal(signum, previous_handlers[signum])
-        finally:
-            await close_mongodb_connection()
-            logger.info("WORKER STOPPED | MongoDB connection closed")
 
 
 if __name__ == "__main__":
