@@ -115,15 +115,13 @@ async def get_document_access_level(
 
     user_id = current_user.get("id")
     organization_id = document.get("organization_id")
+    recipient_organization_id = current_user.get("organization_id")
 
-    if not user_id or not organization_id:
-        return None
-
-    if current_user.get("organization_id") != organization_id:
+    if not user_id or not organization_id or not recipient_organization_id:
         return None
 
     membership = await get_membership(
-        organization_id=organization_id,
+        organization_id=recipient_organization_id,
         user_id=user_id,
     )
 
@@ -143,16 +141,6 @@ async def get_document_access_level(
     }:
         return None
 
-    if role in ADMIN_ROLES:
-        return role
-
-    if (
-        document.get("owner_id") == user_id
-        or document.get("created_by") == user_id
-        or document.get("uploaded_by") == user_id
-    ):
-        return "owner"
-
     resource_id = document.get("id") or document.get("_id")
 
     if not resource_id:
@@ -162,7 +150,19 @@ async def get_document_access_level(
         resource_id=resource_id,
         organization_id=organization_id,
         user_id=user_id,
+        recipient_organization_id=recipient_organization_id,
     )
+
+    if organization_id == recipient_organization_id:
+        if role in ADMIN_ROLES:
+            return role
+
+        if (
+            document.get("owner_id") == user_id
+            or document.get("created_by") == user_id
+            or document.get("uploaded_by") == user_id
+        ):
+            return "owner"
 
     if permission_record is None:
         return None
@@ -212,45 +212,50 @@ async def get_document_access_levels(
         return {}
 
     access_levels: dict[str, str | None] = {}
-    documents_requiring_acl = []
+    documents_requiring_acl: dict[str, list[str]] = {}
 
     for document in documents:
-        if document.get("organization_id") != organization_id:
-            continue
-
         resource_id = document.get("id") or document.get("_id")
 
         if not resource_id:
             continue
 
         resource_id = str(resource_id)
-
-        # Organization owners and admins have full access.
-        if role in ADMIN_ROLES:
-            access_levels[resource_id] = role
+        document_organization_id = document.get("organization_id")
+        if not document_organization_id:
             continue
 
-        # Document ownership takes precedence over explicit ACL.
-        if (
-            document.get("owner_id") == user_id
-            or document.get("created_by") == user_id
-            or document.get("uploaded_by") == user_id
-        ):
-            access_levels[resource_id] = "owner"
-            continue
+        if document_organization_id == organization_id:
+            if role in ADMIN_ROLES:
+                access_levels[resource_id] = role
+                continue
 
-        documents_requiring_acl.append(resource_id)
+            if (
+                document.get("owner_id") == user_id
+                or document.get("created_by") == user_id
+                or document.get("uploaded_by") == user_id
+            ):
+                access_levels[resource_id] = "owner"
+                continue
+
+        documents_requiring_acl.setdefault(
+            document_organization_id,
+            [],
+        ).append(resource_id)
 
     if not documents_requiring_acl:
         return access_levels
 
-    # Fetch all explicit ACL records in one database query.
-    documents_requiring_acl = list(dict.fromkeys(documents_requiring_acl))
-    permission_records = await get_user_resource_permissions_for_resources(
-        resource_ids=documents_requiring_acl,
-        user_id=user_id,
-        organization_id=organization_id,
-    )
+    permission_records = []
+    for source_organization_id, resource_ids in documents_requiring_acl.items():
+        permission_records.extend(
+            await get_user_resource_permissions_for_resources(
+                resource_ids=list(dict.fromkeys(resource_ids)),
+                user_id=user_id,
+                organization_id=source_organization_id,
+                recipient_organization_id=organization_id,
+            )
+        )
 
     permission_map = {
         str(record["resource_id"]): record.get("permission")
@@ -258,13 +263,13 @@ async def get_document_access_levels(
         if isinstance(record, dict) and record.get("resource_id")
     }
 
-    for resource_id in documents_requiring_acl:
-        permission = permission_map.get(resource_id)
-
-        if permission in {"admin", "member", "viewer"}:
-            access_levels[resource_id] = permission
-        else:
-            access_levels[resource_id] = None
+    for resource_ids in documents_requiring_acl.values():
+        for resource_id in resource_ids:
+            permission = permission_map.get(resource_id)
+            if permission in {"admin", "member", "viewer"}:
+                access_levels[resource_id] = permission
+            else:
+                access_levels[resource_id] = None
 
     return access_levels
 
@@ -304,6 +309,12 @@ async def ensure_can_delete_document(
     current_user: dict,
     document: dict,
 ) -> None:
+    if current_user.get("role") not in ADMIN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only organization owners and admins can delete documents.",
+        )
+
     access_level = await get_document_access_level(
         current_user,
         document,
@@ -320,6 +331,12 @@ async def ensure_can_restore_document(
     current_user: dict,
     document: dict,
 ) -> None:
+    if current_user.get("role") not in ADMIN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only organization owners and admins can restore documents.",
+        )
+
     access_level = await get_document_access_level(
         current_user,
         document,
@@ -336,6 +353,16 @@ async def ensure_can_share_document(
     document: dict,
     target_permission: str,
 ) -> None:
+    if (
+        current_user.get("role") not in ADMIN_ROLES
+        or current_user.get("organization_id")
+        != document.get("organization_id")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only organization owners and admins can share documents.",
+        )
+
     access_level = await get_document_access_level(
         current_user,
         document,
@@ -357,6 +384,16 @@ async def ensure_can_manage_document_permissions(
     document: dict,
 ) -> None:
     """Allow only document owners and resource admins to manage document ACLs."""
+
+    if (
+        current_user.get("role") not in ADMIN_ROLES
+        or current_user.get("organization_id")
+        != document.get("organization_id")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only source-organization owners and admins can manage document permissions.",
+        )
 
     access_level = await get_document_access_level(
         current_user,

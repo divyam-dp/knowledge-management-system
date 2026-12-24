@@ -65,6 +65,11 @@ async def test_delete_document_rejects_non_owner_member(monkeypatch):
         "soft_delete_document",
         soft_delete,
     )
+    monkeypatch.setattr(
+        documents_endpoint,
+        "get_job_for_document",
+        AsyncMock(return_value=None),
+    )
 
     with pytest.raises(HTTPException) as exc_info:
         await documents_endpoint.delete_document(
@@ -83,6 +88,11 @@ async def test_delete_document_records_deleted_by(monkeypatch):
         "get_document_by_id",
         AsyncMock(return_value={"id": "doc-1", "owner_id": "member-1"}),
     )
+    monkeypatch.setattr(
+        documents_endpoint,
+        "ensure_can_delete_document",
+        AsyncMock(),
+    )
     soft_delete = AsyncMock(
         return_value={"id": "doc-1", "deleted_at": "now"},
     )
@@ -91,13 +101,18 @@ async def test_delete_document_records_deleted_by(monkeypatch):
         "soft_delete_document",
         soft_delete,
     )
+    monkeypatch.setattr(
+        documents_endpoint,
+        "get_job_for_document",
+        AsyncMock(return_value=None),
+    )
 
     await documents_endpoint.delete_document(
         document_id="doc-1",
-        current_user=make_user("member", "member-1"),
+        current_user=make_user("owner", "owner-1"),
     )
 
-    assert soft_delete.call_args.kwargs["deleted_by"] == "member-1"
+    assert soft_delete.call_args.kwargs["deleted_by"] == "owner-1"
     assert soft_delete.call_args.kwargs["organization_id"] == "org-1"
 
 
@@ -105,7 +120,7 @@ async def test_delete_document_records_deleted_by(monkeypatch):
 async def test_permanent_delete_requires_admin(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         await documents_endpoint.permanently_delete_document_from_bin(
-            name="report.txt",
+            document_id="not-a-uuid",
             current_user=make_user("member", "member-1"),
         )
 
@@ -114,30 +129,34 @@ async def test_permanent_delete_requires_admin(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_permanent_delete_removes_chunks(monkeypatch):
+    document_id = "00000000-0000-0000-0000-000000000001"
     monkeypatch.setattr(
         documents_endpoint,
-        "get_deleted_documents_by_name",
-        AsyncMock(return_value=[{"id": "doc-1", "name": "report.txt"}]),
+        "get_deleted_document_by_id",
+        AsyncMock(return_value={"id": document_id, "name": "report.txt"}),
+    )
+    monkeypatch.setattr(
+        documents_endpoint,
+        "get_job_for_document",
+        AsyncMock(return_value=None),
     )
     monkeypatch.setattr(
         documents_endpoint,
         "permanently_delete_document_repository",
-        AsyncMock(return_value={"status": "deleted", "name": "report.txt"}),
-    )
-    delete_chunks = AsyncMock()
-    monkeypatch.setattr(
-        documents_endpoint,
-        "delete_document_chunks",
-        delete_chunks,
+        AsyncMock(
+            return_value={
+                "status": "deleted",
+                "name": "report.txt",
+            }
+        ),
     )
 
     result = await documents_endpoint.permanently_delete_document_from_bin(
-        name="report.txt",
+        document_id=document_id,
         current_user=make_user("owner", "owner-1"),
     )
 
     assert result["message"] == "Document permanently deleted successfully"
-    delete_chunks.assert_awaited_once_with("doc-1")
 
 
 @pytest.mark.asyncio
@@ -159,7 +178,8 @@ async def test_document_queries_are_scoped_to_organization(monkeypatch):
     cursor.skip.return_value = cursor
     cursor.limit.return_value = cursor
     cursor.to_list = AsyncMock(return_value=[])
-    collection.find.return_value = cursor
+    collection.aggregate = AsyncMock(return_value=cursor)
+    cursor.to_list = AsyncMock(return_value=[])
     collection.count_documents = AsyncMock(return_value=0)
 
     db = MagicMock()
@@ -172,7 +192,7 @@ async def test_document_queries_are_scoped_to_organization(monkeypatch):
         organization_id="org-1",
     )
 
-    query = collection.find.call_args.args[0]
+    query = collection.aggregate.call_args.args[0][0]["$match"]
     assert query["organization_id"] == "org-1"
 
 

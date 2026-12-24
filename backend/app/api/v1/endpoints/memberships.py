@@ -87,6 +87,9 @@ async def transfer_member(
     organization_id: str,
     user_id: str,
     request: EmployeeTransferRequest,
+    current_user: dict = Depends(
+        require_roles(OrgRole.OWNER, OrgRole.ADMIN)
+    ),
 ):
     try:
         current_membership = await get_active_membership_by_user(

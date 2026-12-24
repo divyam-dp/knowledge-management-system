@@ -5,6 +5,9 @@ import logging
 from app.db.mongodb import get_database
 from app.core.permissions import get_document_access_levels
 from app.services.embedding_service import encode_query
+from app.repositories.resource_permission_repository import (
+    list_active_permissions_for_user,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -108,6 +111,7 @@ async def semantic_search(
                 "section_title": 1,
                 "page_number": 1,
                 "metadata": 1,
+                "organization_id": 1,
                 "score": {
                     "$meta": "vectorSearchScore",
                 },
@@ -125,6 +129,72 @@ async def semantic_search(
 
     cursor = await chunk_collection.aggregate(pipeline)
     candidates = await cursor.to_list(length=candidate_limit)
+
+    direct_permissions = await list_active_permissions_for_user(
+        user_id,
+        organization_id,
+    )
+    shared_documents_by_organization: dict[str, set[str]] = {}
+    for permission in direct_permissions:
+        source_organization_id = permission.get("organization_id")
+        document_id = permission.get("resource_id")
+        if (
+            source_organization_id
+            and source_organization_id != organization_id
+            and document_id
+        ):
+            shared_documents_by_organization.setdefault(
+                source_organization_id,
+                set(),
+            ).add(document_id)
+
+    for source_organization_id, shared_document_ids in (
+        shared_documents_by_organization.items()
+    ):
+        shared_pipeline = [
+            {
+                "$vectorSearch": {
+                    "index": INDEX_NAME,
+                    "path": "embedding",
+                    "queryVector": query_embedding,
+                    "numCandidates": max(candidate_limit * 10, 1000),
+                    "limit": candidate_limit,
+                    "filter": {
+                        "organization_id": source_organization_id,
+                    },
+                }
+            },
+            {
+                "$match": {
+                    "document_id": {
+                        "$in": sorted(shared_document_ids),
+                    },
+                }
+            },
+            {
+                "$project": {
+                    "_id": 0,
+                    "id": 1,
+                    "document_id": 1,
+                    "chunk_index": 1,
+                    "content": 1,
+                    "section_title": 1,
+                    "page_number": 1,
+                    "metadata": 1,
+                    "organization_id": 1,
+                    "score": {"$meta": "vectorSearchScore"},
+                }
+            },
+        ]
+        shared_cursor = await chunk_collection.aggregate(shared_pipeline)
+        candidates.extend(
+            await shared_cursor.to_list(length=candidate_limit)
+        )
+
+    candidates.sort(
+        key=lambda chunk: float(chunk.get("score") or 0),
+        reverse=True,
+    )
 
     logger.info(
         "RAG | VECTOR SEARCH COMPLETED | CANDIDATES: %s",
@@ -146,11 +216,18 @@ async def semantic_search(
         for chunk in candidates
         if chunk.get("document_id")
     })
+    source_organization_ids = list(
+        {
+            chunk.get("organization_id") or organization_id
+            for chunk in candidates
+            if chunk.get("document_id")
+        }
+    )
 
     documents_cursor = document_collection.find(
         {
             "_id": {"$in": document_ids},
-            "organization_id": organization_id,
+            "organization_id": {"$in": source_organization_ids},
             "is_deleted": {"$ne": True},
         }
     )

@@ -199,3 +199,43 @@ async def test_soft_delete_document_returns_none_when_missing(collection_mock):
 
     assert result is None
     collection_mock.find_one.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_soft_delete_document_opens_async_session_without_await(monkeypatch):
+    class TransactionSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def with_transaction(self, callback):
+            return await callback(self)
+
+    session = TransactionSession()
+    collection = MagicMock()
+    collection.find_one_and_update = AsyncMock(
+        return_value={
+            "_id": "doc-test",
+            "is_deleted": True,
+            "deleted_at": datetime.now(timezone.utc),
+        }
+    )
+    db = MagicMock()
+    db.__getitem__.return_value = collection
+    db.client.start_session = MagicMock(return_value=session)
+    cancel_jobs = AsyncMock(return_value=1)
+
+    monkeypatch.setattr(repo, "get_database", lambda: db)
+    monkeypatch.setattr(repo, "cancel_document_processing_jobs", cancel_jobs)
+
+    result = await repo.soft_delete_document(
+        "doc-test",
+        organization_id="org-test",
+    )
+
+    assert result["id"] == "doc-test"
+    db.client.start_session.assert_called_once_with()
+    collection.find_one_and_update.assert_awaited_once()
+    cancel_jobs.assert_awaited_once()

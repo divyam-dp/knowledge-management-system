@@ -25,6 +25,7 @@ from app.core.permissions import (
     ensure_can_write,
     ensure_can_share_document,
     ensure_can_manage_document_permissions,
+    require_roles,
 )
 
 from app.schemas.documents import (
@@ -84,6 +85,7 @@ from app.repositories.resource_permission_repository import (
     get_resource_permissions,
     upsert_resource_permission,
     revoke_resource_permission,
+    list_active_permissions_for_user,
 )
 
 from app.schemas.resource_permissions import (
@@ -93,11 +95,17 @@ from app.schemas.resource_permissions import (
 )
 
 from app.repositories.organizations_member_repository import (
+    get_active_membership_by_user,
     get_membership,
 )
 
-from app.repositories.user_repository import get_user_by_id
+from app.repositories.user_repository import get_user_by_email, get_user_by_id
 from app.schemas.users import UserStatus
+from app.schemas.organizations import OrgRole
+from app.services.document_sharing_service import (
+    list_organization_sharing_activity,
+    list_shared_documents,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -284,6 +292,31 @@ async def list_documents(
         },
     }
 
+
+@router.get("/shared", status_code=status.HTTP_200_OK)
+async def list_shared_documents_for_user(
+    current_user: dict = Depends(get_current_user),
+):
+    return await list_shared_documents(
+        user_id=current_user["id"],
+        recipient_organization_id=current_user["organization_id"],
+    )
+
+
+@router.get(
+    "/sharing-activity",
+    status_code=status.HTTP_200_OK,
+)
+async def get_sharing_activity(
+    current_user: dict = Depends(
+        require_roles(OrgRole.OWNER, OrgRole.ADMIN)
+    ),
+):
+    return await list_organization_sharing_activity(
+        current_user["organization_id"]
+    )
+
+
 # 3. ACTIVE DOCUMENT SEARCH BY NAME
 @router.get(
     "/by-name",
@@ -448,7 +481,6 @@ async def get_document_processing_status(
     # Retrieve document metadata.
     document = await get_document_by_id(
         document_id,
-        organization_id=current_user["organization_id"],
     )
 
     if document is None or document.get("is_deleted", False):
@@ -460,13 +492,13 @@ async def get_document_processing_status(
     await ensure_can_read_document(current_user, document)
     job = await get_job_for_document(
         document_id,
-        organization_id=current_user["organization_id"],
+        organization_id=document["organization_id"],
     )
 
     # Retrieve stored chunks.
     chunks = await get_document_chunks(
         document_id,
-        organization_id=current_user["organization_id"],
+        organization_id=document["organization_id"],
     )
 
     return {
@@ -491,7 +523,6 @@ async def cancel_document_processing(
 ):
     document = await get_document_by_id(
         document_id,
-        organization_id=current_user["organization_id"],
     )
     if document is None or document.get("is_deleted", False):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
@@ -701,7 +732,6 @@ async def download_document_by_id(
 
     document = await get_document_by_id(
         document_id,
-        organization_id=current_user["organization_id"],
     )
     
 
@@ -769,6 +799,35 @@ async def rename_document_by_filename(
         user_id=current_user["id"],
         user_role=current_user["role"],
     )
+    direct_permissions = await list_active_permissions_for_user(
+        current_user["id"],
+        current_user["organization_id"],
+    )
+    editable_external_ids = [
+        permission["resource_id"]
+        for permission in direct_permissions
+        if permission.get("organization_id")
+        != current_user["organization_id"]
+        and permission.get("permission") in {"admin", "member"}
+    ]
+    if editable_external_ids:
+        external_documents = await get_documents_by_ids(editable_external_ids)
+        permission_by_id = {
+            permission["resource_id"]: permission
+            for permission in direct_permissions
+            if permission.get("resource_id")
+        }
+        documents.extend(
+            document
+            for document in external_documents
+            if document.get("name") == name
+            and document.get("is_deleted") is not True
+            and document.get("organization_id")
+            == permission_by_id.get(document["id"], {}).get("organization_id")
+        )
+    documents = list(
+        {document["id"]: document for document in documents}.values()
+    )
 
     if not documents:
         raise HTTPException(
@@ -807,7 +866,7 @@ async def rename_document_by_filename(
         filename=request.name,
         folder_id=document.get("folder_id"),
         exclude_document_id=document_id,
-        organization_id=organization_id,
+        organization_id=document["organization_id"],
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -818,7 +877,7 @@ async def rename_document_by_filename(
     updated_document = await rename_document(
         document_id=document_id,
         new_name=request.name,
-        organization_id=organization_id,
+        organization_id=document["organization_id"],
     )
 
     if updated_document is None:
@@ -1144,7 +1203,6 @@ async def grant_document_permission(
     current_user: dict = Depends(get_current_user),
 ):
     organization_id = current_user["organization_id"]
-    target_user_id = request.user_id
 
     # 1. Retrieve the active document.
     document = await get_document_by_id(
@@ -1165,6 +1223,21 @@ async def grant_document_permission(
         request.permission,
     )
 
+    target_user = (
+        await get_user_by_email(str(request.recipient_email))
+        if request.recipient_email is not None
+        else await get_user_by_id(request.user_id or "")
+    )
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "The recipient must register before you can share "
+                "a document with them."
+            ),
+        )
+    target_user_id = target_user["id"]
+
     # 3. Prevent users from granting permissions to themselves.
     if target_user_id == current_user["id"]:
         raise HTTPException(
@@ -1172,25 +1245,21 @@ async def grant_document_permission(
             detail="You cannot grant document permissions to yourself.",
         )
 
-    # 4. Verify that the target user belongs to this organization.
-    membership = await get_membership(
-        organization_id=organization_id,
-        user_id=target_user_id,
-        active_only=True,
-    )
+    # 4. Require the registered recipient to have an active organization.
+    membership = await get_active_membership_by_user(target_user_id)
 
     if membership is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Target user is not an active member of this organization.",
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "The recipient must join an organization before "
+                "receiving shared documents."
+            ),
         )
 
     # 5. Verify that the target user account is active.
-    target_user = await get_user_by_id(target_user_id)
-
     if (
-        target_user is None
-        or target_user.get("status") != UserStatus.ACTIVE.value
+        target_user.get("status") != UserStatus.ACTIVE.value
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1204,6 +1273,8 @@ async def grant_document_permission(
         user_id=target_user_id,
         permission=request.permission,
         granted_by=current_user["id"],
+        recipient_organization_id=membership["organization_id"],
+        recipient_email=target_user.get("email"),
     )
 
     return permission_record
@@ -1285,6 +1356,7 @@ async def revoke_document_permission(
         resource_id=document_id,
         user_id=user_id,
         organization_id=organization_id,
+        revoked_by=current_user["id"],
     )
 
     if not revoked:

@@ -74,3 +74,53 @@ async def test_replace_document_chunks_with_no_chunks_deletes_existing(
 
     stale_query = collection_mock.delete_many.call_args.args[0]
     assert stale_query == {"document_id": "doc-1"}
+
+
+@pytest.mark.asyncio
+async def test_replace_document_chunks_opens_async_session_without_await(
+    monkeypatch,
+):
+    class TransactionSession:
+        def __init__(self):
+            self.transaction_calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def with_transaction(self, callback):
+            self.transaction_calls += 1
+            return await callback(self)
+
+    session = TransactionSession()
+    collection = MagicMock()
+    collection.bulk_write = AsyncMock()
+    collection.delete_many = AsyncMock()
+    cursor = MagicMock()
+    cursor.to_list = AsyncMock(return_value=[])
+    collection.find.return_value = cursor
+
+    jobs = MagicMock()
+    jobs.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
+    database = MagicMock()
+    database.__getitem__.side_effect = lambda name: (
+        jobs if name == repo.PROCESSING_JOB_COLLECTION else collection
+    )
+    database.client.start_session = MagicMock(return_value=session)
+    monkeypatch.setattr(repo, "get_database", lambda: database)
+    monkeypatch.setattr(repo, "_normalize_embedding", lambda _: [0.0] * 384)
+
+    stored = await repo.replace_document_chunks(
+        document_id="doc-test",
+        chunks=[{"chunk_index": 0, "content": "test chunk"}],
+        organization_id="org-test",
+        job_id="job-test",
+        worker_id="worker-test",
+        attempt_number=1,
+    )
+
+    assert stored == 1
+    database.client.start_session.assert_called_once_with()
+    assert session.transaction_calls == 1

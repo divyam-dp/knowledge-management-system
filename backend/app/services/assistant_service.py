@@ -100,7 +100,6 @@ async def ask_assistant(
         if document_id not in document_access_cache:
             document = await get_document_by_id(
                 document_id=document_id,
-                organization_id=organization_id,
             )
 
             if document is None or document.get("is_deleted") is True:

@@ -275,7 +275,7 @@ async def replace_document_chunks(
 
             return len(documents)
 
-    async with await client.start_session() as session:
+    async with client.start_session() as session:
         stored_count = await session.with_transaction(
             transaction_callback
         )

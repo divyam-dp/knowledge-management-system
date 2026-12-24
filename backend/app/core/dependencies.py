@@ -5,7 +5,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import InvalidTokenError
 
 from app.core.config import settings
-from app.core.security import ONBOARDING_TOKEN_TYPE
+from app.core.security import ACCESS_TOKEN_TYPE, ONBOARDING_TOKEN_TYPE
 from app.db.mongodb import get_database
 from app.schemas.organizations import MembershipStatus, OrgStatus
 from app.schemas.users import UserStatus
@@ -169,6 +169,65 @@ async def get_onboarding_user(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Onboarding is no longer available. Please log in again.",
+        )
+
+    return {
+        "id": user["_id"],
+        "email": user["email"],
+        "full_name": user["full_name"],
+        "status": user["status"],
+    }
+
+
+async def get_join_request_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(
+        bearer_scheme
+    ),
+) -> dict:
+    """Authenticate a user's own request history before or after approval."""
+
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+        user_id = payload.get("sub")
+        token_type = payload.get("token_type")
+
+        if (
+            not user_id
+            or token_type
+            not in {ACCESS_TOKEN_TYPE, ONBOARDING_TOKEN_TYPE}
+        ):
+            raise InvalidTokenError("Invalid join request token.")
+    except InvalidTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if token_type == ACCESS_TOKEN_TYPE:
+        return await get_current_user(credentials)
+
+    user = await get_database()["users"].find_one({"_id": user_id})
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account not found.",
+        )
+    if user.get("status") != UserStatus.ACTIVE.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account is inactive or suspended.",
         )
 
     return {

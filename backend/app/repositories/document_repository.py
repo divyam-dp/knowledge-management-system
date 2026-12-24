@@ -56,6 +56,7 @@ async def initialize_document_indexes() -> None:
 def _document_visibility_stages(
     user_id: str | None,
     user_role: str | None,
+    recipient_organization_id: str | None = None,
 ) -> list[dict]:
     """
     Restrict documents to those visible to the current user.
@@ -79,6 +80,7 @@ def _document_visibility_stages(
                 "let": {
                     "document_id": "$_id",
                     "document_org_id": "$organization_id",
+                    "recipient_org_id": recipient_organization_id,
                 },
                 "pipeline": [
                     {
@@ -107,6 +109,59 @@ def _document_visibility_stages(
                                         "$eq": [
                                             "$user_id",
                                             user_id,
+                                        ]
+                                    },
+                                    {
+                                        "$or": [
+                                            {
+                                                "$eq": [
+                                                    "$recipient_organization_id",
+                                                    "$$recipient_org_id",
+                                                ]
+                                            },
+                                            {
+                                                "$and": [
+                                                    {
+                                                        "$eq": [
+                                                            "$$recipient_org_id",
+                                                            "$$document_org_id",
+                                                        ]
+                                                    },
+                                                    {
+                                                        "$eq": [
+                                                            {
+                                                                "$ifNull": [
+                                                                    "$recipient_organization_id",
+                                                                    "$$document_org_id",
+                                                                ]
+                                                            },
+                                                            "$$document_org_id",
+                                                        ]
+                                                    },
+                                                ]
+                                            },
+                                        ]
+                                    },
+                                    {
+                                        "$ne": [
+                                            {
+                                                "$ifNull": [
+                                                    "$status",
+                                                    "active",
+                                                ]
+                                            },
+                                            "revoked",
+                                        ]
+                                    },
+                                    {
+                                        "$eq": [
+                                            {
+                                                "$ifNull": [
+                                                    "$revoked_at",
+                                                    None,
+                                                ]
+                                            },
+                                            None,
                                         ]
                                     },
                                 ]
@@ -248,7 +303,11 @@ async def get_documents_by_name(
 
     pipeline = [
         {"$match": query},
-        *_document_visibility_stages(user_id, user_role),
+        *_document_visibility_stages(
+            user_id,
+            user_role,
+            recipient_organization_id=organization_id,
+        ),
         {"$sort": {"created_at": DESCENDING, "_id": DESCENDING}},
         {"$limit": 100},
     ]
@@ -287,7 +346,11 @@ async def get_documents_paginated(
 
     pipeline = [
         {"$match": query},
-        *_document_visibility_stages(user_id, user_role),
+        *_document_visibility_stages(
+            user_id,
+            user_role,
+            recipient_organization_id=organization_id,
+        ),
         {
             "$facet": {
                 "items": [
@@ -428,7 +491,7 @@ async def soft_delete_document(
 
         return deleted_document
 
-    async with await db.client.start_session() as session:
+    async with db.client.start_session() as session:
         return await session.with_transaction(transaction_callback)
 
 async def get_deleted_documents_paginated(
@@ -451,7 +514,11 @@ async def get_deleted_documents_paginated(
 
     pipeline = [
         {"$match": query},
-        *_document_visibility_stages(user_id, user_role),
+        *_document_visibility_stages(
+            user_id,
+            user_role,
+            recipient_organization_id=organization_id,
+        ),
         {
             "$facet": {
                 "items": [
@@ -504,7 +571,11 @@ async def get_deleted_documents_by_name(
 
     pipeline = [
         {"$match": query},
-        *_document_visibility_stages(user_id, user_role),
+        *_document_visibility_stages(
+            user_id,
+            user_role,
+            recipient_organization_id=organization_id,
+        ),
         {"$sort": {"deleted_at": DESCENDING, "_id": DESCENDING}},
         {"$limit": 100},
         {"$addFields": {"id": "$_id"}},
@@ -533,7 +604,11 @@ async def get_deleted_document_by_id(
 
     pipeline = [
         {"$match": query},
-        *_document_visibility_stages(user_id, user_role),
+        *_document_visibility_stages(
+            user_id,
+            user_role,
+            recipient_organization_id=organization_id,
+        ),
         {"$limit": 1},
         {"$addFields": {"id": "$_id"}},
         {"$project": {"_id": 0}},

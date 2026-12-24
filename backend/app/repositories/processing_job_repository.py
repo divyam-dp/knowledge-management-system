@@ -67,7 +67,18 @@ async def cancel_document_processing_jobs(
     result = await collection.update_many(
         {
             "document_id": document_id,
-            "status": {"$in": ["pending", "processing"]},
+            "status": {
+                "$in": [
+                    "pending",
+                    "queued",
+                    "retrying",
+                    "processing",
+                    "extracting",
+                    "chunking",
+                    "embedding",
+                    "indexing",
+                ]
+            },
         },
         {
             "$set": {
@@ -172,33 +183,34 @@ async def claim_next_job(
 
     if lease_seconds < 1:
         raise ValueError("lease_seconds must be at least 1")
-        collection = get_database()[COLLECTION_NAME]
-        now = datetime.now(timezone.utc)
-        lease_expires_at = now + timedelta(seconds=lease_seconds)
-        await recover_exhausted_jobs()
-        job = await collection.find_one_and_update(
-            {
-                "$or": [
-                    {"status": {"$in": ["pending", "queued", "retrying"]}, "$expr": {"$lt": ["$attempts", "$max_attempts"]}},
-                    {"status": {"$in": ["processing", "extracting", "chunking", "embedding", "indexing"]}, "lease_expires_at": {"$lte": now}, "$expr": {"$lt": ["$attempts", "$max_attempts"]}},
-                ]
+
+    collection = get_database()[COLLECTION_NAME]
+    now = datetime.now(timezone.utc)
+    lease_expires_at = now + timedelta(seconds=lease_seconds)
+    await recover_exhausted_jobs()
+    job = await collection.find_one_and_update(
+        {
+            "$or": [
+                {"status": {"$in": ["pending", "queued", "retrying"]}, "$expr": {"$lt": ["$attempts", "$max_attempts"]}},
+                {"status": {"$in": ["processing", "extracting", "chunking", "embedding", "indexing"]}, "lease_expires_at": {"$lte": now}, "$expr": {"$lt": ["$attempts", "$max_attempts"]}},
+            ]
+        },
+        {
+            "$set": {
+                "status": "processing",
+                "stage": "extracting",
+                "worker_id": worker_id,
+                "started_at": now,
+                "updated_at": now,
+                "lease_expires_at": lease_expires_at,
+                "last_error": None,
             },
-            {
-                "$set": {
-                    "status": "processing",
-                    "stage": "extracting",
-                    "worker_id": worker_id,
-                    "started_at": now,
-                    "updated_at": now,
-                    "lease_expires_at": lease_expires_at,
-                    "last_error": None,
-                },
-                "$inc": {"attempts": 1},
-            },
-            sort=[("created_at", ASCENDING)],
-            return_document=ReturnDocument.AFTER,
-        )
-        return job
+            "$inc": {"attempts": 1},
+        },
+        sort=[("created_at", ASCENDING)],
+        return_document=ReturnDocument.AFTER,
+    )
+    return job
 
 async def renew_job_lease(
     job_id: str,
@@ -220,31 +232,6 @@ async def renew_job_lease(
     result = await collection.update_one(
         {
             "id": job_id,
-            "status": "processing",
-            "worker_id": worker_id,
-            "lease_expires_at": {"$gt": now},
-        },
-        {
-            "$set": {
-                "lease_expires_at": now + timedelta(seconds=lease_seconds),
-                "updated_at": now,
-            }
-        },
-    )
-
-    return result.modified_count == 1
-
-async def mark_job_completed(
-    job_id: str,
-    worker_id: str,
-    lease_seconds: int = DEFAULT_LEASE_SECONDS,
-) -> bool:
-    now = datetime.now(timezone.utc)
-
-    result = await get_database()[COLLECTION_NAME].update_one(
-        {
-            "id": job_id,
-            "worker_id": worker_id,
             "status": {
                 "$in": [
                     "processing",
@@ -254,6 +241,7 @@ async def mark_job_completed(
                     "indexing",
                 ]
             },
+            "worker_id": worker_id,
             "lease_expires_at": {"$gt": now},
         },
         {
@@ -273,12 +261,26 @@ async def update_job_stage(job_id: str, worker_id: str, *, stage: str, status: s
     result = await collection.update_one(
         {
             "id": job_id,
-            "status": "processing",
+            "status": {
+                "$in": [
+                    "processing",
+                    "extracting",
+                    "chunking",
+                    "embedding",
+                    "indexing",
+                ]
+            },
             "worker_id": worker_id,
             "lease_expires_at": {"$gt": now},
         },
-        {"id": job_id, "worker_id": worker_id, "status": {"$nin": ["completed", "failed", "cancelled"]}},
-        {"$set": {"stage": stage, "status": status or stage, "updated_at": now, "lease_expires_at": lease_expires_at}},
+        {
+            "$set": {
+                "stage": stage,
+                "status": status or "processing",
+                "updated_at": now,
+                "lease_expires_at": lease_expires_at,
+            }
+        },
     )
     return result.matched_count == 1
 

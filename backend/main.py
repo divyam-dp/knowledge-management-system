@@ -35,8 +35,11 @@ async def lifespan(app: FastAPI):
             )
     except Exception:
         logger.exception("Permanent deletion recovery failed.")
-    yield
-    await close_mongodb_connection()
+
+    try:
+        yield
+    finally:
+        await close_mongodb_connection()
 
 
 app = FastAPI(
