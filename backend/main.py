@@ -68,11 +68,6 @@ def root():
     
 app.include_router(api_router, prefix="/api/v1")
 
-app.include_router(
-    api_router,
-    prefix="/api/v1",
-)
-
 # Suppress access-log noise from the upload-queue polling endpoint (polled every
 # ~2.5s while jobs are active). Only successful (2xx) GET /documents/upload-queue
 # access lines are suppressed; errors, warnings, and every other API endpoint are
