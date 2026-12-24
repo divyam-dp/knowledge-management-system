@@ -25,7 +25,7 @@ export default function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const { items, inspect, error, clearError } = useKMS();
-  const { user, token, logout } = useAuth();
+  const { user, token, session, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [search, setSearch] = useState(false);
@@ -33,7 +33,10 @@ export default function Shell({ children }: { children: ReactNode }) {
   const [pop, setPop] = useState<"" | "bell" | "user">("");
   const [organizationName, setOrganizationName] = useState("");
 
-  const role = user?.role ?? "MEMBER";
+  const role = user?.role ?? null;
+  const visibleNav = session?.onboarding
+    ? NAV.filter(([href]) => href === "/organization")
+    : NAV;
   const displayName = user?.full_name ?? "";
   const displayEmail = user?.email ?? "";
 
@@ -83,7 +86,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           <button onClick={(e) => { e.stopPropagation(); setCollapsed(!collapsed); }} className={`hidden h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-black/[0.06] hover:text-slate-900 sm:grid ${collapsed ? "" : "ml-auto"}`} aria-label="Toggle sidebar" title="Toggle sidebar"><Icon name="panel" /></button>
         </div>
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-2">
-          {NAV.map(([href, label, icon]) => {
+          {visibleNav.map(([href, label, icon]) => {
             const on = href === "/" ? path === "/" : path.startsWith(href);
             return (
               <li key={href}>
@@ -98,7 +101,7 @@ export default function Shell({ children }: { children: ReactNode }) {
         </ul>
         <div className="shrink-0 p-3">
           {collapsed && (
-            <div title={`${organizationName || "Organization"} · ${role}`}
+            <div title={`${organizationName || "Organization"} · ${role ?? "Join an organization"}`}
               className="mx-auto hidden h-10 w-10 place-items-center rounded-2xl bg-black/5 text-sm font-semibold sm:grid">
               {(organizationName || "O")[0].toUpperCase()}
             </div>
@@ -112,14 +115,14 @@ export default function Shell({ children }: { children: ReactNode }) {
                 >
                   {displayName || "Account"}
                 </div>
-                <RoleBadge role={role} />
+                {role ? <RoleBadge role={role} /> : null}
               </div>
               <div
                 aria-label="Organization"
                 title={organizationName || "Organization"}
                 className="mt-1 truncate text-xs text-slate-500"
               >
-                {organizationName || "Organization"}
+                {organizationName || (session?.onboarding ? "Join an organization" : "Organization")}
               </div>
             </div>
           </div>

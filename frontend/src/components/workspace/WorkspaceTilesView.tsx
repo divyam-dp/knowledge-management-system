@@ -7,7 +7,7 @@ import type { WorkspaceItemViewProps } from "./WorkspaceTableView";
 export default function WorkspaceTilesView({
   items,
   selectedIds,
-  canEdit,
+  canMoveItem,
   onSelect,
   onOpen,
   onContextMenu,
@@ -22,7 +22,7 @@ export default function WorkspaceTilesView({
     return (
       <li
         key={item.id}
-        draggable={canEdit}
+        draggable={canMoveItem(item)}
         onClick={(event) =>
           onSelect(item.id, event.ctrlKey || event.metaKey)
         }
@@ -51,7 +51,17 @@ export default function WorkspaceTilesView({
         <div className="flex min-w-0 items-center gap-2 pr-6">
           <button
             type="button"
+            onClick={
+              item.kind === "folder"
+                ? (event) => {
+                    if (event.ctrlKey || event.metaKey) return;
+                    event.stopPropagation();
+                    onOpen(item);
+                  }
+                : undefined
+            }
             onDoubleClick={() => onOpen(item)}
+            aria-label={item.kind === "folder" ? `Open folder ${item.name}` : undefined}
             className="flex min-w-0 flex-1 items-center gap-3 text-left"
           >
             <span
@@ -71,11 +81,18 @@ export default function WorkspaceTilesView({
             </span>
           )}
         </div>
-        <p className="mt-1 truncate pl-[52px] text-xs text-slate-500">
-          {item.kind === "folder"
-            ? item.modified
-            : [item.size, item.modified].filter(Boolean).join(" · ") || "—"}
-        </p>
+        <div className="mt-1 space-y-0.5 pl-[52px] text-xs text-slate-500">
+          <p className="truncate">
+            {item.kind === "folder"
+              ? item.modified
+              : [item.size, item.modified].filter(Boolean).join(" · ") || "—"}
+          </p>
+          {item.grantedPermission && (
+            <p className="truncate">
+              From {item.originalOrganizationName} · {item.sharedBy} · {item.grantedPermission} · {item.accessStatus}
+            </p>
+          )}
+        </div>
       </li>
     );
   };

@@ -8,6 +8,7 @@ interface ApiRequestOptions {
   token?: string | null;
   body?: BodyInit | null;
   headers?: HeadersInit;
+  signal?: AbortSignal;
 }
 
 export class ApiError extends Error {
@@ -80,6 +81,7 @@ export async function apiRequest<T>(
       method: options.method ?? "GET",
       headers: buildHeaders(options),
       body: options.body,
+      signal: options.signal,
       cache: "no-store",
     }
   );
@@ -111,6 +113,7 @@ export async function apiRequestBlob(
       method: options.method ?? "GET",
       headers: buildHeaders(options),
       body: options.body,
+      signal: options.signal,
       cache: "no-store",
     }
   );

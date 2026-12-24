@@ -22,6 +22,17 @@ export default function WorkspaceDetailsPanel({
   ownerNameFor,
   ownerNamesError,
 }: Props) {
+  const formatDate = (value?: string) => {
+    if (!value) return "—";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? "—"
+      : date.toLocaleDateString(undefined, {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+        });
+  };
   const activeItems = items.filter((item) => !item.deleted);
   const stats: [string, number | string][] = [
     ["Documents", activeItems.filter((item) => item.kind === "file").length],
@@ -31,6 +42,15 @@ export default function WorkspaceDetailsPanel({
   ];
   const selectedItem =
     selectedItems.length === 1 ? selectedItems[0] : undefined;
+  const sharedDetails: [string, string][] = selectedItem?.grantedPermission
+    ? [
+        ["Original organization", selectedItem.originalOrganizationName ?? "—"],
+        ["Shared by", selectedItem.sharedBy ?? "—"],
+        ["Permission", selectedItem.grantedPermission],
+        ["Shared on", formatDate(selectedItem.sharedAt)],
+        ["Access status", selectedItem.accessStatus ?? "—"],
+      ]
+    : [];
   const details: [string, string][] = selectedItem
     ? [
         ["Name", selectedItem.name],
@@ -44,6 +64,7 @@ export default function WorkspaceDetailsPanel({
         ["Modified", selectedItem.modified],
         ["Owner", ownerNameFor(selectedItem.owner)],
         ["Status", selectedItem.status ?? "—"],
+        ...sharedDetails,
       ]
     : [
         ["Selected", `${selectedItems.length} items`],

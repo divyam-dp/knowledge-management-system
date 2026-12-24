@@ -80,6 +80,7 @@ export default function Home() {
   const {
     items,
     inspect,
+    refreshShared,
     trash,
     createFolder,
     uploadFiles,
@@ -114,6 +115,16 @@ export default function Home() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const role = user?.role ?? "MEMBER";
+  const canEditItem = (item: Item) => {
+    if (item.externalShare) {
+      return item.grantedPermission === "admin" || item.grantedPermission === "member";
+    }
+    if (role === "OWNER" || role === "ADMIN") return true;
+    if (item.grantedPermission) return item.grantedPermission !== "viewer";
+    return role !== "VIEWER";
+  };
+  const canMoveItem = (item: Item) =>
+    canEditItem(item) && !item.externalShare;
 
   useEffect(() => {
     if (!token || !user?.organization_id) {
@@ -174,7 +185,13 @@ export default function Home() {
   );
 
   const live = items.filter((i) => !i.deleted);
-  const scopedRows = live.filter((i) => i.scope === tab && i.parent === folder);
+  // Tabs scope the root view; once inside a folder, show all of its contents
+  // regardless of owner so nested folders/documents are never hidden.
+  const scopedRows = live.filter((i) =>
+    folder === null
+      ? i.scope === tab && i.parent === null
+      : i.parent === folder,
+  );
   const rows = scopedRows
     .filter((item) => kindFilter === "all" || item.kind === kindFilter)
     .filter((item) => {
@@ -210,6 +227,31 @@ export default function Home() {
   const selectedItems = sel
     .map((id) => live.find((item) => item.id === id))
     .filter((item): item is Item => item !== undefined);
+  const canEditSelection =
+    selectedItems.length > 0 && selectedItems.every(canEditItem);
+  const canMoveSelection =
+    selectedItems.length > 0 && selectedItems.every(canMoveItem);
+  const canDeleteSelection =
+    (role === "OWNER" || role === "ADMIN") &&
+    selectedItems.every((item) => !item.externalShare);
+  const canPaste =
+    clip !== null &&
+    clip.mode === "cut" &&
+    clip.ids.every((id) => {
+      const item = live.find((candidate) => candidate.id === id);
+      return item !== undefined && canMoveItem(item);
+    });
+
+  useEffect(() => {
+    if (tab !== "shared") return;
+    queueMicrotask(() => {
+      void refreshShared();
+    });
+    const interval = window.setInterval(() => {
+      void refreshShared();
+    }, 10000);
+    return () => window.clearInterval(interval);
+  }, [refreshShared, tab]);
   const one = selectedItems.length === 1 ? selectedItems[0] : undefined;
   const ownerNameFor = (ownerId: string) =>
     ownerNames[ownerId] ??
@@ -328,7 +370,10 @@ export default function Home() {
       <WorkspaceToolbar
         onNewFolder={newFolder}
         onUpload={() => file.current?.click()}
-        canEdit={can}
+        canCreate={can}
+        canEdit={canEditSelection}
+        canMove={canMoveSelection}
+        canDelete={canDeleteSelection}
         sortBy={sortBy}
         onSortByChange={setSortBy}
         sortDirection={sortDirection}
@@ -364,7 +409,7 @@ export default function Home() {
 
       {clip && (
         <div className="mt-3">
-          <Btn icon="clipboard" disabled={!can || clip.mode !== "cut"} onClick={paste}>
+          <Btn icon="clipboard" disabled={!canPaste} onClick={paste}>
             Paste {clip.ids.length}
           </Btn>
         </div>
@@ -425,40 +470,40 @@ export default function Home() {
                   <WorkspaceTilesView
                     items={rows}
                     selectedIds={sel}
-                    canEdit={can}
+                    canMoveItem={canMoveItem}
                     onSelect={selectItem}
                     onOpen={openItem}
                     onContextMenu={handleContextMenu}
                     onDragStart={(item) => {
                       if (!sel.includes(item.id)) setSel([item.id]);
                     }}
-                    onDrop={(target) => can && move(target, sel)}
+                    onDrop={(target) => canMoveSelection && move(target, sel)}
                   />
                 ) : view === "list" ? (
                   <WorkspaceListView
                     items={rows}
                     selectedIds={sel}
-                    canEdit={can}
+                    canMoveItem={canMoveItem}
                     onSelect={selectItem}
                     onOpen={openItem}
                     onContextMenu={handleContextMenu}
                     onDragStart={(item) => {
                       if (!sel.includes(item.id)) setSel([item.id]);
                     }}
-                    onDrop={(target) => can && move(target, sel)}
+                    onDrop={(target) => canMoveSelection && move(target, sel)}
                   />
                 ) : (
                   <WorkspaceTableView
                     items={rows}
                     selectedIds={sel}
-                    canEdit={can}
+                    canMoveItem={canMoveItem}
                     onSelect={selectItem}
                     onOpen={openItem}
                     onContextMenu={handleContextMenu}
                     onDragStart={(item) => {
                       if (!sel.includes(item.id)) setSel([item.id]);
                     }}
-                    onDrop={(target) => can && move(target, sel)}
+                    onDrop={(target) => canMoveSelection && move(target, sel)}
                     sortBy={sortBy}
                     sortDirection={sortDirection}
                     onSort={(field) => {
@@ -491,11 +536,11 @@ export default function Home() {
         <ul className="fixed z-40 w-48 rounded-2xl bg-white p-1.5 text-sm shadow-lg ring-1 ring-black/10" style={{ left: menu.x, top: menu.y }}>
           {[
             ["Open", () => (one?.kind === "folder" ? go(one.id) : one && inspect(one)), true],
-            ["Rename", rename, can],
-            ["Cut", () => setClip({ ids: sel, mode: "cut" }), can],
+            ["Rename", rename, canEditSelection],
+            ["Cut", () => setClip({ ids: sel, mode: "cut" }), canMoveSelection],
             ["Copy", () => setClip({ ids: sel, mode: "copy" }), false],
             ["Details", () => setDetailsOpen(true), true],
-            ["Delete", () => { trash(sel); setSel([]); }, can],
+            ["Delete", () => { trash(sel); setSel([]); }, canDeleteSelection],
           ].map(([l, fn, ok]) => (
             <li key={l as string}>
               <button disabled={!ok} onClick={fn as () => void} className={`w-full rounded-lg px-3 py-1.5 text-left hover:bg-slate-50 disabled:opacity-40 ${l === "Delete" ? "text-red-600" : ""}`}>{l as string}</button>

@@ -5,7 +5,13 @@ import { useRouter } from "next/navigation";
 import { Btn, input, PageHeader, RoleBadge, td, th } from "@/components/ui";
 import { apiRequest, ApiError } from "@/lib/api";
 import { normalizeRole, useAuth } from "@/lib/auth";
-import type { JoinRequest, Membership, OrganizationUserDto, Role } from "@/lib/types";
+import type {
+  JoinRequest,
+  Membership,
+  OrganizationUserDto,
+  Role,
+  SharingActivityDto,
+} from "@/lib/types";
 
 function formatDate(value?: string | null): string {
   if (!value) return "—";
@@ -27,6 +33,7 @@ export default function Members() {
   const [members, setMembers] = useState<Membership[]>([]);
   const [profiles, setProfiles] = useState<Record<string, OrganizationUserDto>>({});
   const [requests, setRequests] = useState<JoinRequest[]>([]);
+  const [sharingActivity, setSharingActivity] = useState<SharingActivityDto[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [loadingRequests, setLoadingRequests] = useState(false);
   const [error, setError] = useState("");
@@ -34,6 +41,7 @@ export default function Members() {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [changingRoleId, setChangingRoleId] = useState<string | null>(null);
+  const [revokingShareId, setRevokingShareId] = useState<string | null>(null);
 
   const role = user?.role ?? null;
   const organizationId = user?.organization_id ?? null;
@@ -91,14 +99,14 @@ export default function Members() {
   }, [handleError, organizationId, token]);
 
   const loadRequests = useCallback(async () => {
-    if (!token || !organizationId || !admin) {
+    if (!token || !organizationId) {
       setRequests([]);
       return;
     }
     setLoadingRequests(true);
     try {
       const data = await apiRequest<JoinRequest[]>(
-        `/organizations/${organizationId}/join-requests/?status=pending`,
+        `/organizations/${organizationId}/join-requests/${admin ? "?status=pending" : ""}`,
         { token },
       );
       setRequests(Array.isArray(data) ? data : []);
@@ -108,6 +116,21 @@ export default function Members() {
       setLoadingRequests(false);
     }
   }, [admin, handleError, organizationId, token]);
+
+  const loadSharingActivity = useCallback(async () => {
+    if (!token || !admin) {
+      setSharingActivity([]);
+      return;
+    }
+    try {
+      const data = await apiRequest<SharingActivityDto[]>("/documents/sharing-activity", {
+        token,
+      });
+      setSharingActivity(Array.isArray(data) ? data : []);
+    } catch (err) {
+      handleError(err, "Unable to load document-sharing activity.");
+    }
+  }, [admin, handleError, token]);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -120,6 +143,12 @@ export default function Members() {
       void loadRequests();
     });
   }, [loadRequests]);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      void loadSharingActivity();
+    });
+  }, [loadSharingActivity]);
 
   const rows = useMemo(
     () => members.filter((member) => !filter || member.role === filter),
@@ -202,6 +231,36 @@ export default function Members() {
       handleError(err, "Unable to change this member's role.");
     } finally {
       setChangingRoleId(null);
+    }
+  };
+
+  const revokeShare = async (activity: SharingActivityDto) => {
+    if (!token || !activity.can_revoke) return;
+    const key = `${activity.document_id}:${activity.recipient_user_id}`;
+    if (typeof window !== "undefined" && !window.confirm("Revoke this document's access for the recipient?")) {
+      return;
+    }
+    setRevokingShareId(key);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest(
+        `/documents/${activity.document_id}/permissions/${activity.recipient_user_id}`,
+        { method: "DELETE", token },
+      );
+      setSharingActivity((previous) =>
+        previous.map((item) =>
+          item.document_id === activity.document_id &&
+          item.recipient_user_id === activity.recipient_user_id
+            ? { ...item, status: "revoked", can_revoke: false }
+            : item,
+        ),
+      );
+      setNotice("Document access revoked.");
+    } catch (err) {
+      handleError(err, "Unable to revoke document access.");
+    } finally {
+      setRevokingShareId(null);
     }
   };
 
@@ -295,13 +354,16 @@ export default function Members() {
         </tbody>
       </table>
 
-      {admin && (
-        <section className="rounded-2xl border border-black/5 bg-white p-5 shadow-sm">
+      <section className="rounded-2xl border border-black/5 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-semibold">Pending join requests</h2>
+              <h2 className="text-base font-semibold">
+                {admin ? "Pending join requests" : "Join requests"}
+              </h2>
               <p className="mt-1 text-sm text-slate-500">
-                OWNER or ADMIN approval is required before onboarding users can join.
+                {admin
+                  ? "OWNER or ADMIN approval is required before onboarding users can join."
+                  : "Read-only status of requests submitted to this organization."}
               </p>
             </div>
             <Btn onClick={() => void loadRequests()} disabled={loadingRequests}>
@@ -313,36 +375,122 @@ export default function Members() {
             <p className="mt-4 text-sm text-slate-500">Loading pending requests...</p>
           ) : requests.length === 0 ? (
             <p className="mt-4 rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">
-              No pending join requests.
+              {admin ? "No pending join requests." : "No join requests."}
             </p>
           ) : (
             <ul className="mt-4 space-y-2">
               {requests.map((request) => (
                 <li key={request.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 px-4 py-3">
                   <div>
-                    <p className="text-sm font-medium">{request.user_id}</p>
+                    <p className="text-sm font-medium">
+                      {request.user_full_name || request.user_email || request.user_id}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {request.user_email || request.user_id}
+                      {request.status !== "pending" && ` · ${request.status}`}
+                    </p>
                     {request.message && <p className="text-xs text-slate-500">{request.message}</p>}
                     <p className="text-xs text-slate-400">Requested {formatDate(request.created_at)}</p>
                   </div>
-                  <div className="flex gap-2">
-                    <Btn
-                      primary
-                      disabled={processingId === request.id}
-                      onClick={() => void reviewRequest(request, "approved")}
-                    >
-                      {processingId === request.id ? "Saving..." : "Approve"}
-                    </Btn>
-                    <Btn
-                      danger
-                      disabled={processingId === request.id}
-                      onClick={() => void reviewRequest(request, "rejected")}
-                    >
-                      Reject
-                    </Btn>
-                  </div>
+                  {admin && request.status === "pending" ? (
+                    <div className="flex gap-2">
+                      <Btn
+                        primary
+                        disabled={processingId === request.id}
+                        onClick={() => void reviewRequest(request, "approved")}
+                      >
+                        {processingId === request.id ? "Saving..." : "Approve"}
+                      </Btn>
+                      <Btn
+                        danger
+                        disabled={processingId === request.id}
+                        onClick={() => void reviewRequest(request, "rejected")}
+                      >
+                        Reject
+                      </Btn>
+                    </div>
+                  ) : (
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${request.status === "approved" ? "bg-emerald-50 text-emerald-700" : request.status === "rejected" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700"}`}>
+                      {request.status}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
+          )}
+      </section>
+
+      {admin && (
+        <section className="rounded-2xl border border-black/5 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">Document sharing activity</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Shares sent by this organization and external documents shared with its members.
+              </p>
+            </div>
+            <Btn onClick={() => void loadSharingActivity()}>Refresh</Btn>
+          </div>
+          {sharingActivity.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">No document-sharing activity.</p>
+          ) : (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[980px] text-left">
+                <thead className="border-b border-slate-200 bg-slate-50">
+                  <tr>
+                    <th className={th}>Document / original organization</th>
+                    <th className={th}>Sender</th>
+                    <th className={th}>Recipient / organization</th>
+                    <th className={th}>Permission</th>
+                    <th className={th}>Shared</th>
+                    <th className={th}>Status / action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sharingActivity.map((activity) => {
+                    const key = `${activity.document_id}:${activity.recipient_user_id}`;
+                    return (
+                      <tr key={key} className="border-b border-slate-100">
+                        <td className={td}>
+                          <span className="block font-medium">{activity.document_name}</span>
+                          <span className="text-xs text-slate-500">
+                            {activity.original_organization_name ?? activity.original_organization_id}
+                          </span>
+                          <span className="block text-xs text-slate-500">
+                            Owner: {activity.document_owner_name ?? activity.document_owner_email ?? activity.document_owner_id ?? "Unknown"}
+                          </span>
+                        </td>
+                        <td className={td}>
+                          {activity.shared_by_name ?? activity.shared_by_email ?? activity.shared_by_user_id}
+                        </td>
+                        <td className={td}>
+                          <span className="block">{activity.recipient_name ?? activity.recipient_email ?? activity.recipient_user_id}</span>
+                          <span className="text-xs text-slate-500">
+                            {activity.recipient_organization_name ?? activity.recipient_organization_id}
+                          </span>
+                        </td>
+                        <td className={`${td} capitalize`}>{activity.permission}</td>
+                        <td className={td}>{formatDate(activity.shared_at)}</td>
+                        <td className={td}>
+                          <span className={`mr-2 rounded-full px-2 py-0.5 text-xs capitalize ${activity.status === "active" ? "bg-emerald-50 text-emerald-700" : activity.status === "revoked" ? "bg-slate-100 text-slate-600" : "bg-amber-50 text-amber-700"}`}>
+                            {activity.status}
+                          </span>
+                          {activity.can_revoke && (
+                            <button
+                              className="text-xs font-medium text-red-600 disabled:opacity-50"
+                              disabled={revokingShareId === key}
+                              onClick={() => void revokeShare(activity)}
+                            >
+                              {revokingShareId === key ? "Revoking..." : "Revoke"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       )}

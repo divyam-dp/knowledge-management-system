@@ -17,6 +17,13 @@ export interface Item {
   processingStage?: string;
   processingMessage?: string;
   processingError?: string;
+  externalShare?: boolean;
+  originalOrganizationId?: string;
+  originalOrganizationName?: string;
+  sharedBy?: string;
+  grantedPermission?: "admin" | "member" | "viewer";
+  sharedAt?: string;
+  accessStatus?: string;
   deleted?: { by: string; at: string };
 }
 export interface Member { id: string; name: string; email: string; role: Role; joined: string }
@@ -105,6 +112,46 @@ export interface JoinRequest {
   reviewed_at?: string | null;
   created_at?: string;
   updated_at?: string;
+  user_email?: string | null;
+  user_full_name?: string | null;
+  organization_name?: string | null;
+}
+
+export interface SharedDocumentDto extends DocumentDto {
+  sharing: {
+    original_organization_id: string;
+    original_organization_name?: string | null;
+    shared_by_user_id: string;
+    shared_by_name?: string | null;
+    shared_by_email?: string | null;
+    permission: "admin" | "member" | "viewer";
+    shared_at?: string | null;
+    access_status: string;
+  };
+}
+
+export interface SharingActivityDto {
+  document_id: string;
+  document_name: string;
+  document_owner_id?: string | null;
+  document_owner_name?: string | null;
+  document_owner_email?: string | null;
+  original_organization_id: string;
+  original_organization_name?: string | null;
+  shared_by_user_id: string;
+  shared_by_name?: string | null;
+  shared_by_email?: string | null;
+  recipient_user_id: string;
+  recipient_name?: string | null;
+  recipient_email?: string | null;
+  recipient_organization_id: string;
+  recipient_organization_name?: string | null;
+  permission: "admin" | "member" | "viewer";
+  shared_at?: string | null;
+  status: "active" | "revoked" | "unavailable";
+  revoked_at?: string | null;
+  direction: "outgoing" | "incoming";
+  can_revoke: boolean;
 }
 
 export interface Membership {

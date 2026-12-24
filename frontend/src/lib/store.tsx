@@ -17,6 +17,7 @@ import type {
   FolderListDto,
   Item,
   PaginatedDocumentsDto,
+  SharedDocumentDto,
   Status,
   UploadQueueEntry,
 } from "./types";
@@ -139,6 +140,48 @@ function documentToItem(
   };
 }
 
+function sharedDocumentToItem(
+  document: SharedDocumentDto,
+  currentUserId: string | undefined,
+  currentOrganizationId: string,
+): Item {
+  const item = documentToItem(
+    { ...document, folder_id: null },
+    false,
+    currentUserId,
+  );
+  return {
+    ...item,
+    scope: "shared",
+    parent: null,
+    externalShare:
+      document.sharing.original_organization_id !== currentOrganizationId,
+    originalOrganizationId: document.sharing.original_organization_id,
+    originalOrganizationName:
+      document.sharing.original_organization_name ?? "Unknown organization",
+    sharedBy:
+      document.sharing.shared_by_name ||
+      document.sharing.shared_by_email ||
+      "Unknown sender",
+    grantedPermission: document.sharing.permission,
+    sharedAt: document.sharing.shared_at ?? undefined,
+    accessStatus: document.sharing.access_status,
+  };
+}
+
+function mergeSharedItems(items: Item[], sharedItems: Item[]): Item[] {
+  const sharedById = new Map(sharedItems.map((item) => [item.id, item]));
+  const merged = items.map((item) => {
+    const sharedItem = sharedById.get(item.id);
+    return sharedItem ? { ...item, ...sharedItem } : item;
+  });
+  const itemIds = new Set(merged.map((item) => item.id));
+  return [
+    ...merged,
+    ...sharedItems.filter((item) => !itemIds.has(item.id)),
+  ];
+}
+
 async function fetchAllDocuments(token: string | null): Promise<DocumentDto[]> {
   const documents: DocumentDto[] = [];
   let page = 1;
@@ -157,6 +200,15 @@ async function fetchAllDocuments(token: string | null): Promise<DocumentDto[]> {
   }
 
   return documents;
+}
+
+async function fetchSharedDocuments(
+  token: string,
+): Promise<SharedDocumentDto[]> {
+  const documents = await apiRequest<SharedDocumentDto[]>("/documents/shared", {
+    token,
+  });
+  return Array.isArray(documents) ? documents : [];
 }
 
 async function fetchDeletedDocuments(token: string | null): Promise<DocumentDto[]> {
@@ -217,6 +269,7 @@ interface Ctx {
   clearError: () => void;
   inspect: (i: Item | null) => void;
   refresh: () => Promise<void>;
+  refreshShared: () => Promise<void>;
   createFolder: (name: string, parentId: string | null) => Promise<void>;
   uploadFiles: (files: FileList | File[], parentId: string | null) => Promise<void>;
   rename: (item: Item, name: string) => Promise<void>;
@@ -267,6 +320,7 @@ export function KMSProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [uploadQueue, setUploadQueue] = useState<UploadQueueEntry[]>([]);
   const requestId = useRef(0);
+  const sharedRequestId = useRef(0);
 
   const load = useCallback(async () => {
     const currentRequest = ++requestId.current;
@@ -284,6 +338,7 @@ export function KMSProvider({ children }: { children: ReactNode }) {
     const errors: string[] = [];
     let folders: FolderDto[] = [];
     let documents: DocumentDto[] = [];
+    let sharedDocuments: SharedDocumentDto[] = [];
     let deletedFolders: FolderDto[] = [];
     let deletedDocuments: DocumentDto[] = [];
 
@@ -305,6 +360,12 @@ export function KMSProvider({ children }: { children: ReactNode }) {
       errors.push(toMessage(err, "Unable to load the recycle bin."));
     }
 
+    try {
+      sharedDocuments = await fetchSharedDocuments(token);
+    } catch (err) {
+      errors.push(toMessage(err, "Unable to load shared documents."));
+    }
+
     if (currentRequest !== requestId.current) return;
 
     const mapped: Item[] = [
@@ -314,10 +375,55 @@ export function KMSProvider({ children }: { children: ReactNode }) {
       ...deletedDocuments.map((document) => documentToItem(document, true, user?.id)),
     ];
 
-    setItems(mapped);
+    const sharedItems = sharedDocuments.map((document) =>
+      sharedDocumentToItem(document, user?.id, organizationId),
+    );
+    setItems(mergeSharedItems(mapped, sharedItems));
     setLoading(false);
     setError(errors.length > 0 ? errors.join(" ") : null);
   }, [organizationId, token, user?.id]);
+
+  const loadShared = useCallback(async () => {
+    const currentRequest = ++sharedRequestId.current;
+    if (!token || !organizationId) return;
+    try {
+      const documents = await fetchSharedDocuments(token);
+      if (currentRequest !== sharedRequestId.current) return;
+      const sharedItems = documents.map((document) =>
+        sharedDocumentToItem(document, user?.id, organizationId),
+      );
+      const activeSharedIds = new Set(sharedItems.map((item) => item.id));
+      setItems((current) => {
+        const baseItems = current
+          .filter((item) => {
+            if (item.externalShare) return false;
+            if (
+              item.grantedPermission &&
+              !activeSharedIds.has(item.id) &&
+              user?.role !== "OWNER" &&
+              user?.role !== "ADMIN" &&
+              item.owner !== user?.id
+            ) {
+              return false;
+            }
+            return true;
+          })
+          .map((item) => ({
+            ...item,
+            externalShare: undefined,
+            originalOrganizationId: undefined,
+            originalOrganizationName: undefined,
+            sharedBy: undefined,
+            grantedPermission: undefined,
+            sharedAt: undefined,
+            accessStatus: undefined,
+          }));
+        return mergeSharedItems(baseItems, sharedItems);
+      });
+    } catch (err) {
+      setError(toMessage(err, "Unable to refresh shared documents."));
+    }
+  }, [organizationId, token, user?.id, user?.role]);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -330,6 +436,9 @@ export function KMSProvider({ children }: { children: ReactNode }) {
   const inFlightRef = useRef(false);
   const cancelledRef = useRef(false);
   const uploadQueueRef = useRef<UploadQueueEntry[]>([]);
+  // Abort controllers for in-flight local uploads, keyed by queue entry clientId.
+  // Used to actually stop an upload when the user cancels it.
+  const abortControllers = useRef<Map<string, AbortController>>(new Map());
 
   // Keep the ref in sync with render so event handlers see the latest queue.
   useEffect(() => {
@@ -388,7 +497,7 @@ export function KMSProvider({ children }: { children: ReactNode }) {
         if (pollingIntervalRef.current === null) {
           pollingIntervalRef.current = setInterval(
             () => void pollRef.current?.(),
-            2500,
+            1000,
           );
         }
       } else {
@@ -416,7 +525,7 @@ export function KMSProvider({ children }: { children: ReactNode }) {
         void poll();
         pollingIntervalRef.current = setInterval(
           () => void pollRef.current?.(),
-          2500,
+          1000,
         );
       }
     }
@@ -468,31 +577,34 @@ export function KMSProvider({ children }: { children: ReactNode }) {
       const list = Array.from(files);
       if (list.length === 0) return;
 
-      const clientId = crypto.randomUUID();
-      const newEntries: UploadQueueEntry[] = [];
-
-      for (const file of list) {
-        newEntries.push({
-          clientId,
-          filename: file.name,
-          folderId: parentId || null,
-          status: "uploading",
-          stage: null,
-          progress: null,
-          error: null,
-          attempt: 0,
-          maxAttempts: 0,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          source: "local",
-          dismissible: true,
-        });
-      }
+      const batchId = crypto.randomUUID();
+      const newEntries: UploadQueueEntry[] = list.map((file) => ({
+        clientId: `${batchId}:${file.name}:${crypto.randomUUID()}`,
+        filename: file.name,
+        folderId: parentId || null,
+        status: "uploading",
+        stage: null,
+        progress: null,
+        error: null,
+        attempt: 0,
+        maxAttempts: 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        source: "local",
+        dismissible: true,
+      }));
       setUploadQueue(prev => [...prev, ...newEntries]);
       uploadQueueRef.current = [...(uploadQueueRef.current || []), ...newEntries];
       const failures: string[] = [];
 
       for (const [fileIndex, file] of list.entries()) {
+        const entryId = newEntries[fileIndex].clientId;
+        // Abort any earlier in-flight request for this entry, then start a
+        // fresh abortable request so a user cancel actually stops the upload.
+        const previousController = abortControllers.current.get(entryId);
+        if (previousController) previousController.abort();
+        const controller = new AbortController();
+        abortControllers.current.set(entryId, controller);
         try {
           const form = new FormData();
           form.append("file", file);
@@ -500,6 +612,7 @@ export function KMSProvider({ children }: { children: ReactNode }) {
             method: "POST",
             token,
             body: form,
+            signal: controller.signal,
           });
 
           // Update queue entry to uploaded
@@ -510,8 +623,7 @@ export function KMSProvider({ children }: { children: ReactNode }) {
             status: "uploaded",
             updatedAt: uploadedAt,
           };
-          const matchesUpload = (entry: UploadQueueEntry) =>
-            entry.clientId === clientId && entry.filename === file.name;
+          const matchesUpload = (entry: UploadQueueEntry) => entry.clientId === entryId;
           setUploadQueue(prev =>
             prev.some(matchesUpload)
               ? prev.map(e => matchesUpload(e) ? uploadedEntry : e)
@@ -532,12 +644,24 @@ export function KMSProvider({ children }: { children: ReactNode }) {
             });
           }
         } catch (err) {
+          // A user-initiated cancel aborts the request; don't relabel it as failed.
+          const currentEntry = (uploadQueueRef.current ?? []).find(
+            (e) => e.clientId === entryId,
+          );
+          if (currentEntry?.status === "cancelled") {
+            failures.push(`Cancelled "${file.name}".`);
+            continue;
+          }
           const errorMsg = toMessage(err, `Unable to upload "${file.name}".`);
           failures.push(errorMsg);
           // Update queue entry with error
           setUploadQueue(prev => prev.map(e =>
-            e.clientId === clientId ? { ...e, status: "failed", error: errorMsg, updatedAt: new Date().toISOString() } : e
+            e.clientId === entryId
+              ? { ...e, status: "failed", error: errorMsg, updatedAt: new Date().toISOString() }
+              : e
           ));
+        } finally {
+          abortControllers.current.delete(entryId);
         }
       }
 
@@ -556,46 +680,85 @@ export function KMSProvider({ children }: { children: ReactNode }) {
   const cancelUpload = useCallback(
     async (entry: UploadQueueEntry) => {
       if (!token) return;
-      try {
-        await apiRequest<{ success: boolean }>(`/${entry.documentId ?? entry.clientId}/processing/cancel`, {
-          method: "POST",
-          token,
-        });
-        setUploadQueue(prev => prev.map(e =>
-          e.clientId === entry.clientId ? { ...e, status: 'cancelled', updatedAt: new Date().toISOString() } : e
-        ));
-      } catch {
-        setUploadQueue(prev => prev.map(e =>
-          e.clientId === entry.clientId ? { ...e, error: 'Failed to cancel', updatedAt: new Date().toISOString() } : e
-        ));
+      const matchesEntry = (e: UploadQueueEntry) =>
+        e.clientId === entry.clientId && e.filename === entry.filename;
+      const setCancelled = () =>
+        setUploadQueue(prev =>
+          prev.map(e =>
+            matchesEntry(e)
+              ? { ...e, status: 'cancelled', updatedAt: new Date().toISOString() }
+              : e
+          )
+        );
+
+      // If a local upload is still in flight, abort the network request instead
+      // of calling the backend: the clientId is not a server document ID, and
+      // aborting is what actually stops the upload.
+      const controller = abortControllers.current.get(entry.clientId);
+      if (
+        controller &&
+        entry.source === 'local' &&
+        !entry.documentId &&
+        entry.status === 'uploading'
+      ) {
+        controller.abort();
+        abortControllers.current.delete(entry.clientId);
+        setCancelled();
+        return;
       }
+
+      // Server-side processing job: ask the backend to cancel it.
+      if (entry.documentId) {
+        try {
+          await apiRequest<{ success: boolean }>(
+            `/documents/${entry.documentId}/processing/cancel`,
+            { method: "POST", token },
+          );
+        } catch {
+          // Best effort: still mark the entry cancelled locally.
+        }
+        setCancelled();
+        // Refresh to reflect server-side state.
+        void poll();
+        return;
+      }
+
+      // Local entry with nothing in flight: just mark it cancelled.
+      setCancelled();
     },
-    [token],
+    [token, poll],
   );
 
   const retryUpload = useCallback(
     async (entry: UploadQueueEntry) => {
-      if (!token) return;
+      if (!token || !entry.documentId) return;
       try {
-        await apiRequest<{ success: boolean }>(`/${entry.documentId ?? entry.clientId}/processing/retry`, {
-          method: "POST",
-          token,
-        });
+        await apiRequest<{ success: boolean }>(
+          `/documents/${entry.documentId}/processing/retry`,
+          { method: "POST", token },
+        );
         setUploadQueue(prev => prev.map(e =>
-          e.clientId === entry.clientId ? { ...e, status: 'retrying', updatedAt: new Date().toISOString() } : e
+          e.clientId === entry.clientId
+            ? { ...e, status: 'retrying', error: null, updatedAt: new Date().toISOString() }
+            : e
         ));
         uploadQueueRef.current = uploadQueueRef.current.map(e =>
-          e.clientId === entry.clientId ? { ...e, status: 'retrying', updatedAt: new Date().toISOString() } : e,
+          e.clientId === entry.clientId
+            ? { ...e, status: 'retrying', error: null, updatedAt: new Date().toISOString() }
+            : e,
         );
         // Retrying creates an active job: resume polling.
         startPollingIfActive();
+        void poll();
       } catch {
         setUploadQueue(prev => prev.map(e =>
-          e.clientId === entry.clientId ? { ...e, error: 'Failed to retry', updatedAt: new Date().toISOString() } : e
+          e.clientId === entry.clientId
+            ? { ...e, error: 'Failed to retry', updatedAt: new Date().toISOString() }
+            : e
         ));
       }
     },
-    [token, startPollingIfActive],
+    [token, startPollingIfActive, poll],
   );
 
   const dismissUpload = useCallback(
@@ -852,6 +1015,7 @@ export function KMSProvider({ children }: { children: ReactNode }) {
     clearError,
     inspect,
     refresh: load,
+    refreshShared: loadShared,
     createFolder,
     uploadFiles,
     rename,
@@ -910,13 +1074,17 @@ export const UploadQueuePanel = () => {
             <div className="px-4 py-2 overflow-y-auto max-h-[400px]" style={{ maxHeight: '400px' }}>
               {activeEntries.map((entry) => {
                 const statusMap: Record<string, string> = {
-                  uploading: 'Processing',
+                  uploading: 'Uploading',
+                  uploaded: 'Queued',
                   queued: 'Queued',
                   processing: 'Processing',
                   extracting: 'Extracting',
                   chunking: 'Chunking',
                   embedding: 'Embedding',
                   indexing: 'Indexing',
+                  retrying: 'Retrying',
+                  cancelled: 'Cancelled',
+                  failed: 'Failed',
                 };
                 const statusLabel = statusMap[entry.status] || entry.status;
                 const stageLabel = entry.stage ? ` · ${entry.stage}` : '';
@@ -944,7 +1112,7 @@ key={entry.clientId ?? entry.documentId ?? entry.filename}
                           <Icon name="x" />
                         </button>
                       )}
-                      {entry.status === 'uploading' || entry.status === 'queued' || entry.status === 'processing' || entry.status === 'extracting' || entry.status === 'chunking' || entry.status === 'embedding' || entry.status === 'indexing' && (
+                      {(entry.status === 'uploading' || entry.status === 'queued' || entry.status === 'processing' || entry.status === 'extracting' || entry.status === 'chunking' || entry.status === 'embedding' || entry.status === 'indexing') && (
                         <button
                           onClick={() => retryUpload(entry)}
                           className="icon-button rounded-md p-0.5 text-xs text-orange-600 hover:bg-orange-100"

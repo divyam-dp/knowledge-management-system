@@ -28,6 +28,7 @@ const P = {
   panel: "M4 5h16v14H4zM9 5v14",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z",
   download: "M12 4v12M7 11l5 5 5-5M4 20h16",
+  share: "M15 8a3 3 0 100-6 3 3 0 000 6zM6 15a3 3 0 100-6 3 3 0 000 6zM15 22a3 3 0 100-6 3 3 0 000 6zM8.6 10.5l3.8-2.1M8.6 13.5l3.8 2.1",
   sort: "M8 3v18m0 0 3-3m-3 3-3-3M16 21V3m0 0-3 3m3-3 3 3",
   filter: "M4 5h16l-6.5 7.5v5L10 19v-6.5z",
   table: "M3 5h18v14H3zM3 10h18M9 5v14M15 5v14",
@@ -57,8 +58,8 @@ export function glyph(ext?: string, big?: boolean) {
   return <span className={`${base} font-semibold uppercase ${big ? "text-sm" : "text-[9px]"} ${TONE[ext ?? ""] ?? "bg-slate-100 text-slate-500"}`}>{(ext ?? "file").slice(0, 4)}</span>;
 }
 
-export function Btn({ children, onClick, disabled, primary, danger, title, icon, className = "" }: {
-  children?: ReactNode; onClick?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; title?: string; icon?: IconName; className?: string;
+export function Btn({ children, onClick, disabled, primary, danger, title, icon, className = "", type = "button" }: {
+  children?: ReactNode; onClick?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; title?: string; icon?: IconName; className?: string; type?: "button" | "submit";
 }) {
   const tone = primary
     ? "bg-[#0071e3] text-white hover:bg-[#0077ed]"
@@ -66,7 +67,7 @@ export function Btn({ children, onClick, disabled, primary, danger, title, icon,
     ? "bg-black/[0.05] text-red-600 hover:bg-red-50"
     : "bg-black/[0.05] text-slate-800 hover:bg-black/[0.09]";
   return (
-    <button type="button" title={title} disabled={disabled} onClick={onClick}
+    <button type={type} title={title} disabled={disabled} onClick={onClick}
       className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${tone} ${className}`}>
       {icon && <Icon name={icon} />}{children}
     </button>

@@ -70,7 +70,10 @@ function Menu({
 export type WorkspaceToolbarProps = {
   onNewFolder: () => void;
   onUpload: () => void;
+  canCreate: boolean;
   canEdit: boolean;
+  canMove: boolean;
+  canDelete: boolean;
   sortBy: WorkspaceSortField;
   onSortByChange: (value: WorkspaceSortField) => void;
   sortDirection: WorkspaceSortDirection;
@@ -94,7 +97,10 @@ export type WorkspaceToolbarProps = {
 export default function WorkspaceToolbar({
   onNewFolder,
   onUpload,
+  canCreate,
   canEdit,
+  canMove,
+  canDelete,
   sortBy,
   onSortByChange,
   sortDirection,
@@ -128,19 +134,19 @@ export default function WorkspaceToolbar({
                   label: "Folder",
                   selected: false,
                   onSelect: onNewFolder,
-                  disabled: !canEdit,
+                  disabled: !canCreate,
                 },
                 {
                   label: "File upload",
                   selected: false,
                   onSelect: onUpload,
-                  disabled: !canEdit,
+                  disabled: !canCreate,
                 },
               ]}
             />
             <Btn
               className="!w-[79px] !justify-center !gap-1 !px-1 !text-xs"
-              disabled={!canEdit}
+              disabled={!canCreate}
               icon="upload"
               onClick={onUpload}
             >
@@ -269,7 +275,7 @@ export default function WorkspaceToolbar({
           <span className="mr-1 text-xs font-medium text-slate-500">
             {selectedCount} selected
           </span>
-          <Btn disabled={!canEdit} icon="scissors" onClick={onCut}>
+          <Btn disabled={!canMove} icon="scissors" onClick={onCut}>
             Cut
           </Btn>
           <Btn
@@ -281,7 +287,7 @@ export default function WorkspaceToolbar({
           </Btn>
           <select
             aria-label="Move selected items"
-            disabled={!canEdit}
+            disabled={!canMove}
             value=""
             onChange={(event) =>
               onMove(event.target.value === "root" ? null : event.target.value)
@@ -303,7 +309,7 @@ export default function WorkspaceToolbar({
           >
             Rename
           </Btn>
-          <Btn disabled={!canEdit} danger icon="trash" onClick={onDelete}>
+          <Btn disabled={!canDelete} danger icon="trash" onClick={onDelete}>
             Delete
           </Btn>
         </div>

@@ -12,7 +12,7 @@ const compactTd = `${td} !py-2`;
 export type WorkspaceItemViewProps = {
   items: Item[];
   selectedIds: string[];
-  canEdit: boolean;
+  canMoveItem: (item: Item) => boolean;
   onSelect: (id: string, multi: boolean) => void;
   onOpen: (item: Item) => void;
   onContextMenu: (event: React.MouseEvent, item: Item) => void;
@@ -35,7 +35,7 @@ const COLUMNS: [WorkspaceSortField, string][] = [
 export default function WorkspaceTableView({
   items,
   selectedIds,
-  canEdit,
+  canMoveItem,
   onSelect,
   onOpen,
   onContextMenu,
@@ -86,7 +86,7 @@ export default function WorkspaceTableView({
             return (
               <tr
                 key={item.id}
-                draggable={canEdit}
+                draggable={canMoveItem(item)}
                 onDragStart={() => onDragStart(item)}
                 onDragOver={(event) => {
                   if (item.kind === "folder") event.preventDefault();
@@ -119,12 +119,37 @@ export default function WorkspaceTableView({
                   />
                 </td>
                 <td className={`${compactTd} max-w-[260px] font-medium`}>
-                  <span className="flex min-w-0 items-center">
-                    {glyph(item.kind === "folder" ? "folder" : item.ext)}
-                    <span className="truncate" title={item.name}>
-                      {item.name}
+                  {item.kind === "folder" ? (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        if (event.ctrlKey || event.metaKey) return;
+                        event.stopPropagation();
+                        onOpen(item);
+                      }}
+                      aria-label={`Open folder ${item.name}`}
+                      className="flex min-w-0 items-center gap-1.5 text-left hover:text-blue-700 hover:underline"
+                    >
+                      {glyph("folder")}
+                      <span className="truncate" title={item.name}>
+                        {item.name}
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="flex min-w-0 items-start gap-1">
+                      {glyph(item.ext)}
+                      <span className="min-w-0">
+                        <span className="block truncate" title={item.name}>
+                          {item.name}
+                        </span>
+                        {item.grantedPermission && (
+                          <span className="block max-w-[320px] truncate text-[11px] font-normal text-slate-500">
+                            From {item.originalOrganizationName} · {item.sharedBy} · {item.grantedPermission} · {item.accessStatus}
+                          </span>
+                        )}
+                      </span>
                     </span>
-                  </span>
+                  )}
                 </td>
                 <td className={`${compactTd} text-slate-500`}>{item.modified}</td>
                 <td className={`${compactTd} text-slate-500`}>{item.size ?? "—"}</td>

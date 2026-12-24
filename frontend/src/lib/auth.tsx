@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { apiRequest } from "./api";
 
 import type {
@@ -233,7 +233,9 @@ export function RequireAuth({
 }) {
   const { session, loading } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const onboardingRouteAllowed = pathname === "/organization";
 
   useEffect(() => {
     if (!mounted || loading) return;
@@ -243,16 +245,16 @@ export function RequireAuth({
       return;
     }
 
-    if (session.onboarding) {
-      router.replace("/onboarding");
+    if (session.onboarding && !onboardingRouteAllowed) {
+      router.replace("/organization");
     }
-  }, [mounted, loading, session, router]);
+  }, [mounted, loading, onboardingRouteAllowed, session, router]);
 
   if (
     !mounted ||
     loading ||
     !session ||
-    (mode === "app" && session.onboarding)
+    (mode === "app" && session.onboarding && !onboardingRouteAllowed)
   ) {
     return null;
   }
@@ -272,7 +274,7 @@ export function RedirectIfAuthenticated({
   useEffect(() => {
     if (!mounted || loading || !session) return;
 
-    router.replace(session.onboarding ? "/onboarding" : "/");
+    router.replace(session.onboarding ? "/organization" : "/");
   }, [mounted, loading, session, router]);
 
   if (!mounted || loading || session) return null;

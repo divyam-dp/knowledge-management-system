@@ -6,7 +6,7 @@ import type { WorkspaceItemViewProps } from "./WorkspaceTableView";
 export default function WorkspaceListView({
   items,
   selectedIds,
-  canEdit,
+  canMoveItem,
   onSelect,
   onOpen,
   onContextMenu,
@@ -17,7 +17,7 @@ export default function WorkspaceListView({
   const files = items.filter((item) => item.kind === "file");
 
   const bindItemEvents = (item: (typeof items)[number]) => ({
-    draggable: canEdit,
+    draggable: canMoveItem(item),
     onClick: (event: React.MouseEvent) =>
       onSelect(item.id, event.ctrlKey || event.metaKey),
     onDragStart: () => onDragStart(item),
@@ -42,9 +42,23 @@ export default function WorkspaceListView({
             : "border-slate-200 bg-slate-50 hover:bg-slate-100"
         }`}
       >
+        <input
+          type="checkbox"
+          aria-label={`Select ${item.name}`}
+          checked={selected}
+          onClick={(event) => event.stopPropagation()}
+          onChange={() => onSelect(item.id, true)}
+          className="h-3.5 w-3.5 shrink-0 accent-blue-600"
+        />
         <button
           type="button"
+          onClick={(event) => {
+            if (event.ctrlKey || event.metaKey) return;
+            event.stopPropagation();
+            onOpen(item);
+          }}
           onDoubleClick={() => onOpen(item)}
+          aria-label={`Open folder ${item.name}`}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-100">
@@ -96,6 +110,11 @@ export default function WorkspaceListView({
             <span className="block truncate text-[11px] text-slate-500">
               {[item.size, item.modified].filter(Boolean).join(" · ") || "—"}
             </span>
+            {item.grantedPermission && (
+              <span className="block truncate text-[11px] text-slate-500">
+                From {item.originalOrganizationName} · Shared by {item.sharedBy} · {item.grantedPermission} · {item.accessStatus}
+              </span>
+            )}
           </span>
         </button>
         <span className="shrink-0">
