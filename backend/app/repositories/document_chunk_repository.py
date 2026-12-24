@@ -73,6 +73,7 @@ async def replace_document_chunks(
     job_id: str | None = None,
     worker_id: str | None = None,
     attempt_number: int | None = None,
+    session=None,
 ) -> int:
     """
     Atomically replace document chunks.
@@ -164,7 +165,6 @@ async def replace_document_chunks(
         # Fencing write: validate and write to the job record
         # inside the same transaction as the chunk replacement.
         ownership_time = datetime.now(timezone.utc)
-
         ownership = await jobs.update_one(
             {
                 "id": job_id,
@@ -184,6 +184,23 @@ async def replace_document_chunks(
                     "updated_at": ownership_time,
                 },
             },
+        )
+
+    await collection.delete_many(stale_query, session=session)
+
+    if documents:
+        await collection.bulk_write(
+            [
+                ReplaceOne(
+                    {
+                        "id": document["id"],
+                        "organization_id": organization_id,
+                    },
+                    document,
+                    upsert=True,
+                )
+                for document in documents
+            ],
             session=session,
         )
 

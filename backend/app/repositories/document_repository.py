@@ -23,6 +23,9 @@ from app.storage.local_storage import delete_file
 
 COLLECTION_NAME = "documents"
 
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
 async def initialize_document_indexes() -> None:
     """Create indexes required for document metadata operations."""
 
@@ -30,26 +33,24 @@ async def initialize_document_indexes() -> None:
     collection = db[COLLECTION_NAME]
 
     await collection.create_index([("name", ASCENDING)])
-
     await collection.create_index([("created_by", ASCENDING)])
-
     await collection.create_index([("folder_id", ASCENDING)])
-
     await collection.create_index(
         [("organization_id", ASCENDING), ("folder_id", ASCENDING)]
     )
-
     await collection.create_index(
         [("organization_id", ASCENDING), ("is_deleted", ASCENDING)]
     )
-
     await collection.create_index(
         [("status", ASCENDING), ("created_at", DESCENDING)]
     )
-
     await collection.create_index(
         [("is_deleted", ASCENDING), ("created_at", DESCENDING)]
     )
+    await collection.create_index(
+        [("organization_id", ASCENDING), ("processing_status", ASCENDING), ("created_at", DESCENDING)]
+    )
+    await collection.create_index([("processing_job_id", ASCENDING)])
 
 
 def _document_visibility_stages(
@@ -1026,4 +1027,69 @@ async def update_document_processing_result(
         },
     )
 
+    return result.matched_count == 1
+
+
+async def get_documents_by_ids(
+    document_ids: list[str],
+    *,
+    organization_id: str | None = None,
+) -> list[dict]:
+    if not document_ids:
+        return []
+    collection = get_database()[COLLECTION_NAME]
+    query = {"_id": {"$in": document_ids}}
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+    cursor = collection.find(query)
+    docs = await cursor.to_list(length=len(document_ids))
+    for doc in docs:
+        doc["id"] = doc.pop("_id")
+    return docs
+
+async def set_document_processing_state(
+    document_id: str,
+    *,
+    organization_id: str | None = None,
+    status: str,
+    stage: str | None = None,
+    progress: int | None = None,
+    error: str | None = None,
+    job_id: str | None = None,
+    started_at: datetime | None = None,
+    completed_at: datetime | None = None,
+    reset_timestamps: bool = False,
+) -> bool:
+    collection = get_database()[COLLECTION_NAME]
+
+    query = {"_id": document_id}
+    if organization_id is not None:
+        query["organization_id"] = organization_id
+
+    set_fields = {
+        "processing_status": status,
+        "processing_stage": stage,
+        "processing_progress": progress,
+        "processing_error": str(error)[:2000] if error else None,
+    }
+
+    if job_id is not None:
+        set_fields["processing_job_id"] = job_id
+
+    if not reset_timestamps:
+        if started_at is not None:
+            set_fields["processing_started_at"] = started_at
+
+        if completed_at is not None:
+            set_fields["processing_completed_at"] = completed_at
+
+    update = {"$set": set_fields}
+
+    if reset_timestamps:
+        update["$unset"] = {
+            "processing_started_at": "",
+            "processing_completed_at": "",
+        }
+
+    result = await collection.update_one(query, update)
     return result.matched_count == 1
