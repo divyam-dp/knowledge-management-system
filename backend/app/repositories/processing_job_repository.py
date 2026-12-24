@@ -234,6 +234,35 @@ async def cancel_processing_job(job_id: str, *, organization_id: str | None = No
         return_document=ReturnDocument.AFTER,
     )
 
+async def cancel_owned_processing_job(job_id: str, worker_id: str) -> bool:
+    now = datetime.now(timezone.utc)
+    result = await get_database()[COLLECTION_NAME].update_one(
+        {
+            "id": job_id,
+            "worker_id": worker_id,
+            "status": {
+                "$in": [
+                    "processing",
+                    "extracting",
+                    "chunking",
+                    "embedding",
+                    "indexing",
+                ]
+            },
+        },
+        {
+            "$set": {
+                "status": "cancelled",
+                "stage": "cancelled",
+                "cancelled_at": now,
+                "updated_at": now,
+                "worker_id": None,
+                "lease_expires_at": None,
+            }
+        },
+    )
+    return result.modified_count == 1
+
 async def request_job_retry(job_id: str, *, organization_id: str | None = None) -> dict | None:
     collection = get_database()[COLLECTION_NAME]
     now = datetime.now(timezone.utc)

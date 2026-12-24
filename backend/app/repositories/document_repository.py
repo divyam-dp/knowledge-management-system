@@ -872,11 +872,12 @@ async def set_document_processing_state(
     if job_id is not None:
         set_fields["processing_job_id"] = job_id
 
-    if started_at is not None:
-        set_fields["processing_started_at"] = started_at
+    if not reset_timestamps:
+        if started_at is not None:
+            set_fields["processing_started_at"] = started_at
 
-    if completed_at is not None:
-        set_fields["processing_completed_at"] = completed_at
+        if completed_at is not None:
+            set_fields["processing_completed_at"] = completed_at
 
     update = {"$set": set_fields}
 

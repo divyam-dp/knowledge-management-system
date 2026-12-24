@@ -1,8 +1,11 @@
 ﻿import asyncio
 import logging
 import os
+import signal
 import socket
 from datetime import datetime, timezone
+from types import FrameType
+from typing import Any, Callable
 from uuid import uuid4
 
 from app.db.mongodb import connect_to_mongodb, close_mongodb_connection, get_database
@@ -10,6 +13,7 @@ from app.repositories.processing_job_repository import (
     claim_next_job,
     mark_job_completed,
     mark_job_failed,
+    cancel_owned_processing_job,
     recover_stale_jobs_on_startup,
     renew_job_lease,
     update_job_stage,
@@ -181,9 +185,25 @@ async def process_job(job: dict, worker_id: str) -> None:
         logger.info("DOCUMENT PROCESS | %s | ID: %s | CHUNKS: %s | COMPLETED", filename, document_id, len(embedded_chunks))
 
     except Exception as exc:
-        if str(exc) == "CANCELLED" or await is_job_cancelled(job_id):
+        if await is_job_cancelled(job_id):
             logger.info("JOB CANCELLED | JOB: %s | DOCUMENT: %s", job_id, document_id)
-            # Don't overwrite cancelled status.
+            return
+        if str(exc) == "CANCELLED":
+            cancelled = await cancel_owned_processing_job(job_id, worker_id)
+            if cancelled:
+                logger.warning(
+                    "JOB CANCELLED | JOB: %s | DOCUMENT: %s | DOCUMENT MISSING OR DELETED",
+                    job_id,
+                    document_id,
+                )
+            elif await is_job_cancelled(job_id):
+                logger.info("JOB CANCELLED | JOB: %s | DOCUMENT: %s", job_id, document_id)
+            else:
+                logger.warning(
+                    "JOB CANCELLATION UPDATE FAILED | JOB: %s | WORKER: %s",
+                    job_id,
+                    worker_id,
+                )
             return
         logger.exception("DOCUMENT PROCESSING FAILED | DOCUMENT: %s | JOB: %s", document_id, job_id)
         failed = await mark_job_failed(job_id, worker_id, str(exc))
@@ -289,26 +309,72 @@ async def _publish_chunks_and_complete(
 async def run_worker() -> None:
     worker_id = generate_worker_id()
     logger.info("WORKER STARTED | ID: %s", worker_id)
-    await connect_to_mongodb()
-    recovered = await recover_stale_jobs_on_startup()
-    if recovered:
-        logger.info("WORKER RECOVERY | REQUEUED STALE JOBS: %s", recovered)
+    shutdown_requested = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    previous_handlers: dict[
+        signal.Signals,
+        signal.Handlers | Callable[[int, FrameType | None], Any] | None,
+    ] = {}
+    shutdown_signals = [signal.SIGINT, signal.SIGTERM]
+    sigbreak = getattr(signal, "SIGBREAK", None)
+    if sigbreak is not None:
+        shutdown_signals.append(sigbreak)
+
+    def handle_shutdown_request(signum: int, frame: FrameType | None) -> None:
+        frame_name = frame.f_code.co_name if frame is not None else "unknown"
+        logger.info(
+            "WORKER SHUTDOWN REQUESTED | SIGNAL: %s | SOURCE: %s",
+            signum,
+            frame_name,
+        )
+        shutdown_requested.set()
+
+    def request_shutdown(signum: int, frame: FrameType | None) -> None:
+        loop.call_soon_threadsafe(handle_shutdown_request, signum, frame)
+
+    installed_signals = []
+    for signum in shutdown_signals:
+        try:
+            previous_handlers[signum] = signal.getsignal(signum)
+            signal.signal(signum, request_shutdown)
+        except ValueError:
+            previous_handlers.pop(signum, None)
+            logger.warning("WORKER SHUTDOWN HANDLER UNAVAILABLE | SIGNAL: %s", signum)
+        else:
+            installed_signals.append(signum)
+
     waiting_logged = False
     try:
-        while True:
+        await connect_to_mongodb()
+        recovered = await recover_stale_jobs_on_startup()
+        if recovered:
+            logger.info("WORKER RECOVERY | REQUEUED STALE JOBS: %s", recovered)
+
+        while not shutdown_requested.is_set():
             job = await claim_next_job(worker_id)
             if job is None:
                 if not waiting_logged:
                     logger.info("WORKER STATUS | WAITING FOR UPLOADS")
                     waiting_logged = True
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                try:
+                    await asyncio.wait_for(
+                        shutdown_requested.wait(),
+                        timeout=POLL_INTERVAL_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    pass
                 continue
             waiting_logged = False
             logger.info("JOB CLAIMED | Job: %s | Document: %s", job["id"], job["document_id"])
+            # Drain a claimed job before shutdown so its lease and heartbeat remain valid.
             await process_job(job, worker_id)
     finally:
-        await close_mongodb_connection()
-        logger.info("WORKER STOPPED | MongoDB connection closed")
+        try:
+            for signum in installed_signals:
+                signal.signal(signum, previous_handlers[signum])
+        finally:
+            await close_mongodb_connection()
+            logger.info("WORKER STOPPED | MongoDB connection closed")
 
 
 if __name__ == "__main__":
