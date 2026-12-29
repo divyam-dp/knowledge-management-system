@@ -43,6 +43,7 @@ class DocumentResponse(BaseModel):
     processing_job_id: str | None = None
     processing_started_at: datetime | None = None
     processing_completed_at: datetime | None = None
+    chunk_count: int = Field(default=0, ge=0)
     is_deleted: bool = False
     deleted_at: datetime | None = None
     deleted_by: str | None = None

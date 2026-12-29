@@ -108,6 +108,7 @@ async def semantic_search(
                 "document_id": 1,
                 "chunk_index": 1,
                 "content": 1,
+                "source_text": 1,
                 "section_title": 1,
                 "page_number": 1,
                 "metadata": 1,
@@ -178,6 +179,7 @@ async def semantic_search(
                     "document_id": 1,
                     "chunk_index": 1,
                     "content": 1,
+                    "source_text": 1,
                     "section_title": 1,
                     "page_number": 1,
                     "metadata": 1,
@@ -294,6 +296,15 @@ async def semantic_search(
         permission_allowed += 1
 
         chunk["document_name"] = document.get("name")
+        chunk["filename"] = document.get("name")
+        # Older chunks store the extracted passage in `content`; newer
+        # consumers use the explicit source_text field. Fall back without
+        # changing the persisted chunk schema.
+        chunk["source_text"] = chunk.get("source_text") or chunk.get("content")
+        chunk["organization_id"] = (
+            chunk.get("organization_id")
+            or document.get("organization_id")
+        )
         authorized_chunks.append(chunk)
 
         if len(authorized_chunks) >= top_k:

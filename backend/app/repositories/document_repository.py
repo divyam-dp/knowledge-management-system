@@ -1133,6 +1133,7 @@ async def set_document_processing_state(
     job_id: str | None = None,
     started_at: datetime | None = None,
     completed_at: datetime | None = None,
+    chunk_count: int | None = None,
     reset_timestamps: bool = False,
 ) -> bool:
     collection = get_database()[COLLECTION_NAME]
@@ -1141,12 +1142,22 @@ async def set_document_processing_state(
     if organization_id is not None:
         query["organization_id"] = organization_id
 
+    # Do not overwrite terminal statuses with non-terminal updates.
+    terminal_statuses = {"completed", "failed", "cancelled"}
+    existing = await collection.find_one(query, {"processing_status": 1})
+    if existing and existing.get("processing_status") in terminal_statuses:
+        if status not in terminal_statuses:
+            return False
+
     set_fields = {
         "processing_status": status,
         "processing_stage": stage,
         "processing_progress": progress,
         "processing_error": str(error)[:2000] if error else None,
     }
+
+    if chunk_count is not None:
+        set_fields["chunk_count"] = chunk_count
 
     if job_id is not None:
         set_fields["processing_job_id"] = job_id

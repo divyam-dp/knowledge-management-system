@@ -354,13 +354,13 @@ async def ensure_can_share_document(
     target_permission: str,
 ) -> None:
     if (
-        current_user.get("role") not in ADMIN_ROLES
+        current_user.get("role") not in WRITE_ROLES
         or current_user.get("organization_id")
         != document.get("organization_id")
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only organization owners and admins can share documents.",
+            detail="You do not have permission to share this document."
         )
 
     access_level = await get_document_access_level(
@@ -368,12 +368,23 @@ async def ensure_can_share_document(
         document,
     )
 
+    if access_level is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have access to this document.",
+        )
+
+    # Grant options are governed by the caller's organization role, not by
+    # their effective access level on this document. A MEMBER who owns a
+    # document must not be able to grant ADMIN (privilege escalation).
     allowed_grants = {
-        "owner": {"admin", "member", "viewer"},
-        "admin": {"admin", "member", "viewer"},
+        OrgRole.OWNER.value: {"admin", "member", "viewer"},
+        OrgRole.ADMIN.value: {"admin", "member", "viewer"},
+        OrgRole.MEMBER.value: {"member", "viewer"},
     }
 
-    if target_permission not in allowed_grants.get(access_level, set()):
+    user_role = current_user.get("role")
+    if target_permission not in allowed_grants.get(user_role, set()):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You are not authorized to grant this document permission.",

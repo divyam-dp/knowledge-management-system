@@ -1,9 +1,12 @@
-
+import asyncio
 from contextlib import asynccontextmanager
 import logging
 import re
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from pymongo.errors import ConnectionFailure
 
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -14,6 +17,9 @@ from app.db.mongodb import (
 from app.repositories.document_repository import (
     recover_interrupted_permanent_deletions,
 )
+from app.services.atlas_vector_index_service import (
+    ensure_vector_search_index,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -22,10 +28,23 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect_to_mongodb()
+
+    # Ensure Atlas vector search index exists before serving requests.
+    try:
+        await asyncio.get_running_loop().run_in_executor(
+            None, ensure_vector_search_index
+        )
+        logger.info("Atlas vector search index verified.")
+    except Exception:
+        logger.exception(
+            "Vector search index setup failed — RAG retrieval "
+            "will be unavailable until the index is created."
+        )
+
+    # Recover interrupted permanent deletions.
     try:
         recovered = await recover_interrupted_permanent_deletions()
         if recovered:
@@ -60,6 +79,24 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Convert MongoDB infrastructure failures (DNS resolution, network timeouts,
+# server-selection timeouts) into a controlled 503 Service Unavailable instead
+# of an unhandled 500. ConnectionFailure is the base class of
+# ServerSelectionTimeoutError, so both are handled here. This applies to every
+# endpoint, including the authentication dependency that looks up users.
+@app.exception_handler(ConnectionFailure)
+async def mongodb_connection_failure_handler(
+    request: Request, exc: ConnectionFailure
+) -> JSONResponse:
+    logger.exception("MongoDB unavailable: %s", exc)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "detail": "Database service is temporarily unavailable. Please try again later.",
+        },
+    )
+
 
 @app.get("/")
 def root():
