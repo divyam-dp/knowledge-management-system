@@ -15,6 +15,7 @@ from app.db.mongodb import (
 from app.repositories.document_chunk_repository import (
     replace_document_chunks,
 )
+from app.services.embedding_service import encode_documents
 from app.schemas.organizations import (
     JoinRequestStatus,
     MembershipStatus,
@@ -310,9 +311,23 @@ async def seed_database() -> None:
             item for item in documents if item["_id"] == document_id
         )
 
+        texts = [chunk["content"] for chunk in chunks]
+        embeddings = await asyncio.to_thread(encode_documents, texts)
+
+        if len(embeddings) != len(chunks):
+            raise RuntimeError(
+                f"Embedding count mismatch for {document_id}: "
+                f"chunks {len(chunks)}, embeddings {len(embeddings)}."
+            )
+
+        embedded_chunks = [
+            {**chunk, "embedding": embedding}
+            for chunk, embedding in zip(chunks, embeddings)
+        ]
+
         await replace_document_chunks(
             document_id=document_id,
-            chunks=chunks,
+            chunks=embedded_chunks,
             organization_id=document["organization_id"],
             uploader_id=document["uploaded_by"],
         )

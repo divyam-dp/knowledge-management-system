@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
 from enum import Enum
-import re
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.core.email_validation import validate_email_address
 
 class UserStatus(str, Enum):
     ACTIVE = "active"
@@ -15,12 +16,7 @@ class UserBase(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, value: str) -> str:
-        value = value.strip().lower()
-        pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-        if not re.fullmatch(pattern, value):
-            raise ValueError("Invalid email address")
-
-        return value
+        return validate_email_address(value)
 
     @field_validator("full_name")
     @classmethod
@@ -52,6 +48,9 @@ class UserRegistrationRequest(UserBase):
         if not value:
             raise ValueError("organization name cannot be empty")
         return value
+
+class UserSignupRequest(UserBase):
+    password: str = Field(min_length=8, max_length=128)
 
 class UserRecord(UserBase):
     id: str

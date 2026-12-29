@@ -1,3 +1,5 @@
+
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -6,104 +8,32 @@ from pymongo import ReplaceOne
 from app.repositories import document_chunk_repository as repo
 
 
-@pytest.fixture
-def collection_mock(monkeypatch):
-    collection = MagicMock()
-    collection.bulk_write = AsyncMock()
-    collection.delete_many = AsyncMock()
-
-    db = MagicMock()
-    db.__getitem__.return_value = collection
-    monkeypatch.setattr(repo, "get_database", lambda: db)
-
-    return collection
-
-
 def test_build_chunk_id_is_deterministic():
     assert repo.build_chunk_id("doc-1", 0) == "doc-1:0"
     assert repo.build_chunk_id("doc-1", 7) == "doc-1:7"
 
 
 @pytest.mark.asyncio
-async def test_replace_document_chunks_upserts_deterministic_ids(
-    collection_mock,
-):
-    chunks = [
-        {"chunk_index": 0, "content": "alpha"},
-        {"chunk_index": 1, "content": "beta"},
-    ]
-
-    count = await repo.replace_document_chunks(
-        document_id="doc-1",
-        chunks=chunks,
-        organization_id="org-1",
-        uploader_id="user-1",
-    )
-
-    assert count == 2
-
-    operations = collection_mock.bulk_write.call_args.args[0]
-    assert len(operations) == 2
-    assert all(isinstance(operation, ReplaceOne) for operation in operations)
-
-    first_document = operations[0]._doc
-    assert first_document["id"] == "doc-1:0"
-    assert first_document["organization_id"] == "org-1"
-    assert first_document["uploader_id"] == "user-1"
-    assert first_document["embedding"] is None
-
-    stale_query = collection_mock.delete_many.call_args.args[0]
-    assert stale_query["document_id"] == "doc-1"
-    assert stale_query["id"] == {"$nin": ["doc-1:0", "doc-1:1"]}
-
-    call_names = [call[0] for call in collection_mock.mock_calls]
-    assert call_names.index("delete_many") < call_names.index("bulk_write")
-
+async def test_replace_document_chunks_rejects_missing_job_ownership():
+    with pytest.raises(
+        ValueError,
+        match="Job ID and worker ID are required",
+    ):
+        await repo.replace_document_chunks(
+            document_id="doc-1",
+            chunks=[
+                {
+                    "chunk_index": 0,
+                    "content": "alpha",
+                }
+            ],
+            organization_id="org-1",
+        )
 
 @pytest.mark.asyncio
-async def test_replace_document_chunks_with_no_chunks_deletes_existing(
-    collection_mock,
-):
-    count = await repo.replace_document_chunks(
-        document_id="doc-1",
-        chunks=[],
-    )
+async def test_replace_document_chunks_rejects_invalid_embedding(monkeypatch):
+    monkeypatch.setattr(repo, "get_database", lambda: MagicMock())
 
-    assert count == 0
-    collection_mock.bulk_write.assert_not_awaited()
-
-    stale_query = collection_mock.delete_many.call_args.args[0]
-    assert stale_query == {"document_id": "doc-1"}
-
-
-@pytest.mark.asyncio
-async def test_replace_document_chunks_persists_validated_embeddings(
-    collection_mock,
-):
-    embedding = [0.1] * repo.EMBEDDING_DIMENSION
-
-    count = await repo.replace_document_chunks(
-        document_id="doc-1",
-        chunks=[
-            {
-                "chunk_index": 0,
-                "content": "alpha",
-                "embedding": embedding,
-            }
-        ],
-        organization_id="org-1",
-        uploader_id="user-1",
-    )
-
-    assert count == 1
-    operations = collection_mock.bulk_write.call_args.args[0]
-    assert operations[0]._doc["embedding"] == embedding
-
-
-@pytest.mark.asyncio
-async def test_replace_document_chunks_rejects_invalid_embedding(
-    collection_mock,
-):
     with pytest.raises(ValueError):
         await repo.replace_document_chunks(
             document_id="doc-1",
@@ -114,7 +44,296 @@ async def test_replace_document_chunks_rejects_invalid_embedding(
                     "embedding": [0.1],
                 }
             ],
+            organization_id="org-1",
+            job_id="job-1",
+            worker_id="worker-1",
+            attempt_number=1,
         )
 
-    collection_mock.delete_many.assert_not_awaited()
-    collection_mock.bulk_write.assert_not_awaited()
+@pytest.mark.asyncio
+async def test_replace_document_chunks_rejects_empty_chunks():
+    with pytest.raises(ValueError, match="At least one chunk is required"):
+        await repo.replace_document_chunks(
+            document_id="doc-1",
+            chunks=[],
+            organization_id="org-1",
+            job_id="job-1",
+            worker_id="worker-1",
+            attempt_number=1,
+        )
+
+
+class _FakeAsyncCursor:
+    def __init__(self, items=None):
+        self._items = items or []
+
+    async def to_list(self, length=None):
+        return list(self._items)
+
+
+class _FakeCollection:
+    def __init__(self):
+        self.bulk_write_calls = []
+        self.delete_many_calls = []
+        self.find_calls = []
+        self.find_return_items = []
+
+    async def bulk_write(self, operations, ordered=True, session=None):
+        self.bulk_write_calls.append(
+            (operations, ordered, session)
+        )
+        return MagicMock()
+
+    async def delete_many(self, query, session=None):
+        self.delete_many_calls.append((query, session))
+        return MagicMock(deleted_count=0)
+
+    def find(self, query, *args, **kwargs):
+        self.find_calls.append((query, kwargs))
+        return _FakeAsyncCursor(self.find_return_items)
+
+
+def _make_fake_database(collection, jobs=None):
+    database = MagicMock()
+
+    def _getitem(name):
+        if name == repo.PROCESSING_JOB_COLLECTION:
+            return jobs or _FakeJobs()
+        return collection
+
+    database.__getitem__.side_effect = _getitem
+
+    class _FakeSession:
+        def __init__(self):
+            self.transaction_calls = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def with_transaction(self, callback):
+            self.transaction_calls += 1
+            return await callback(self)
+
+    session = _FakeSession()
+    database.client.start_session = MagicMock(return_value=session)
+    return database, session
+
+
+class _FakeJobs:
+    def __init__(self):
+        self.update_one_calls = []
+
+    async def update_one(self, query, update, **kwargs):
+        self.update_one_calls.append((query, update, kwargs))
+        return MagicMock(matched_count=1)
+
+
+@pytest.mark.asyncio
+async def test_replace_document_chunks_opens_async_session_without_await(
+    monkeypatch,
+):
+    collection = _FakeCollection()
+    database, session = _make_fake_database(collection)
+
+    monkeypatch.setattr(repo, "get_database", lambda: database)
+    monkeypatch.setattr(
+        repo,
+        "_normalize_embedding",
+        lambda _: [0.0] * repo.EMBEDDING_DIMENSION,
+    )
+
+    stored = await repo.replace_document_chunks(
+        document_id="doc-test",
+        chunks=[
+            {
+                "chunk_index": 0,
+                "content": "test chunk",
+            }
+        ],
+        organization_id="org-test",
+        job_id="job-test",
+        worker_id="worker-test",
+        attempt_number=1,
+    )
+
+    assert stored == 1
+    database.client.start_session.assert_called_once_with()
+    assert session.transaction_calls == 1
+
+    # Fencing write validates job ownership inside the transaction.
+    assert len(collection.bulk_write_calls) == 1
+    operations, _ordered, session_arg = collection.bulk_write_calls[0]
+    assert session_arg is session
+
+    # Each chunk is replaced with an upsert using its deterministic chunk id.
+    assert len(operations) == 1
+    op = operations[0]
+    assert isinstance(op, ReplaceOne)
+    assert op._upsert is True
+    assert op._filter["id"] == repo.build_chunk_id("doc-test", 0)
+    assert op._filter["organization_id"] == "org-test"
+    assert op._doc["content"] == "test chunk"
+    assert op._doc["document_id"] == "doc-test"
+    assert op._doc["chunk_index"] == 0
+    assert op._doc["organization_id"] == "org-test"
+
+    # Embedding is normalized to the expected dimension.
+    assert len(op._doc["embedding"]) == repo.EMBEDDING_DIMENSION
+    assert all(v == 0.0 for v in op._doc["embedding"])
+
+    # Stale chunks are removed with $nin over the new chunk ids.
+    assert len(collection.delete_many_calls) == 1
+    delete_query, delete_session = collection.delete_many_calls[0]
+    assert delete_session is session
+    assert delete_query["document_id"] == "doc-test"
+    assert delete_query["organization_id"] == "org-test"
+    assert "id" in delete_query
+    assert delete_query["id"]["$nin"] == [
+        repo.build_chunk_id("doc-test", 0)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_replace_document_chunks_uses_deterministic_chunk_ids(
+    monkeypatch,
+):
+    """Persisted documents carry deterministic chunk ids built from
+    document_id + chunk_index, and ReplaceOne filters on that id."""
+    collection = _FakeCollection()
+    database, _session = _make_fake_database(collection)
+
+    monkeypatch.setattr(repo, "get_database", lambda: database)
+    monkeypatch.setattr(
+        repo,
+        "_normalize_embedding",
+        lambda _: [0.0] * repo.EMBEDDING_DIMENSION,
+    )
+
+    await repo.replace_document_chunks(
+        document_id="doc-abc",
+        chunks=[
+            {"chunk_index": 0, "content": "first"},
+            {"chunk_index": 3, "content": "second"},
+        ],
+        organization_id="org-abc",
+        job_id="job-abc",
+        worker_id="worker-abc",
+        attempt_number=2,
+    )
+
+    assert len(collection.bulk_write_calls) == 1
+    operations = collection.bulk_write_calls[0][0]
+    assert len(operations) == 2
+
+    ids = [op._filter["id"] for op in operations]
+    assert repo.build_chunk_id("doc-abc", 0) in ids
+    assert repo.build_chunk_id("doc-abc", 3) in ids
+    for op in operations:
+        assert op._upsert is True
+        assert op._filter["organization_id"] == "org-abc"
+        assert op._doc["document_id"] == "doc-abc"
+        assert op._doc["organization_id"] == "org-abc"
+
+
+@pytest.mark.asyncio
+async def test_replace_document_chunks_removes_stale_chunks_with_nin(
+    monkeypatch,
+):
+    """Obsolete chunks are removed with a $nin filter over the new chunk ids,
+    scoped to the document and organization."""
+    collection = _FakeCollection()
+    collection.find_return_items = []
+    database, _session = _make_fake_database(collection)
+
+    monkeypatch.setattr(repo, "get_database", lambda: database)
+    monkeypatch.setattr(
+        repo,
+        "_normalize_embedding",
+        lambda _: [0.0] * repo.EMBEDDING_DIMENSION,
+    )
+
+    await repo.replace_document_chunks(
+        document_id="doc-stale",
+        chunks=[{"chunk_index": 0, "content": "only chunk"}],
+        organization_id="org-stale",
+        job_id="job-stale",
+        worker_id="worker-stale",
+        attempt_number=1,
+    )
+
+    assert len(collection.delete_many_calls) == 1
+    query, session_arg = collection.delete_many_calls[0]
+    assert query["document_id"] == "doc-stale"
+    assert query["organization_id"] == "org-stale"
+    assert query["id"]["$nin"] == [repo.build_chunk_id("doc-stale", 0)]
+    assert session_arg is not None
+
+
+@pytest.mark.asyncio
+async def test_replace_document_chunks_persists_normalized_embedding(
+    monkeypatch,
+):
+    """Embeddings pass through _normalize_embedding into the persisted doc."""
+    collection = _FakeCollection()
+    database, _session = _make_fake_database(collection)
+
+    monkeypatch.setattr(repo, "get_database", lambda: database)
+    monkeypatch.setattr(
+        repo,
+        "_normalize_embedding",
+        lambda emb: [float(v) for v in emb],
+    )
+
+    await repo.replace_document_chunks(
+        document_id="doc-embed",
+        chunks=[
+            {
+                "chunk_index": 0,
+                "content": "embed chunk",
+                "embedding": [1, 2, 3],
+            }
+        ],
+        organization_id="org-embed",
+        job_id="job-embed",
+        worker_id="worker-embed",
+        attempt_number=1,
+    )
+
+    op = collection.bulk_write_calls[0][0][0]
+    assert op._doc["embedding"] == [1.0, 2.0, 3.0]
+
+
+@pytest.mark.asyncio
+async def test_replace_document_chunks_preserves_existing_created_at(
+    monkeypatch,
+):
+    """Existing created_at values are preserved for chunks that already
+    exist; only new chunks get the current timestamp."""
+    existing_created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    collection = _FakeCollection()
+    collection.find_return_items = [
+        {"id": repo.build_chunk_id("doc-preserve", 0), "created_at": existing_created_at}
+    ]
+    database, _session = _make_fake_database(collection)
+
+    monkeypatch.setattr(repo, "get_database", lambda: database)
+    monkeypatch.setattr(
+        repo,
+        "_normalize_embedding",
+        lambda _: [0.0] * repo.EMBEDDING_DIMENSION,
+    )
+
+    await repo.replace_document_chunks(
+        document_id="doc-preserve",
+        chunks=[{"chunk_index": 0, "content": "preserved"}],
+        organization_id="org-preserve",
+        job_id="job-preserve",
+        worker_id="worker-preserve",
+        attempt_number=1,
+    )
+
+    op = collection.bulk_write_calls[0][0][0]
+    assert op._doc["created_at"] == existing_created_at

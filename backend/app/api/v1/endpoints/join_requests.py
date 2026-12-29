@@ -1,6 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.core.dependencies import get_onboarding_user
+from app.core.dependencies import (
+    get_join_request_user,
+    get_onboarding_user,
+)
 from app.core.permissions import (
     require_current_organization,
     require_roles,
@@ -13,17 +16,28 @@ from app.schemas.organizations import (
 )
 from app.services.join_requests_service import (
     get_organization_join_requests,
+    get_user_join_requests,
     review_join_request,
     submit_join_request,
 )
 
 router = APIRouter(
-    prefix="/organizations/{organization_id}/join-requests",
+    prefix="/organizations",
     tags=["Organization Join Requests"],
 )
 
 
-@router.post("/", status_code=status.HTTP_201_CREATED)
+@router.get("/me/join-requests")
+async def list_my_join_requests(
+    current_user: dict = Depends(get_join_request_user),
+):
+    return await get_user_join_requests(current_user["id"])
+
+
+@router.post(
+    "/{organization_id}/join-requests/",
+    status_code=status.HTTP_201_CREATED,
+)
 async def create_organization_join_request(
     organization_id: str,
     request: JoinRequestCreateRequest,
@@ -44,10 +58,9 @@ async def create_organization_join_request(
 
 
 @router.get(
-    "/",
+    "/{organization_id}/join-requests/",
     dependencies=[
         Depends(require_current_organization),
-        Depends(require_roles(OrgRole.OWNER, OrgRole.ADMIN)),
     ],
 )
 async def list_organization_join_requests(
@@ -70,7 +83,7 @@ async def list_organization_join_requests(
         ) from exc
 
 
-@router.patch("/{request_id}")
+@router.patch("/{organization_id}/join-requests/{request_id}")
 async def process_organization_join_request(
     organization_id: str,
     request_id: str,

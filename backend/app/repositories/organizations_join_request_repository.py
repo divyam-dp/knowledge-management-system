@@ -161,6 +161,21 @@ async def list_join_requests_by_organization(
     ]
 
 
+async def list_join_requests_by_user(user_id: str) -> list[dict]:
+    """Retrieve a user's join-request history."""
+
+    collection = get_database()[COLLECTION_NAME]
+    cursor = collection.find({"user_id": user_id}).sort(
+        "created_at",
+        -1,
+    )
+    join_requests = await cursor.to_list(length=100)
+    return [
+        _serialize_join_request(join_request)
+        for join_request in join_requests
+    ]
+
+
 async def update_join_request_status(
     organization_id: str,
     request_id: str,

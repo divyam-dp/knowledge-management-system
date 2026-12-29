@@ -4,6 +4,7 @@ from app.db.mongodb import get_database
 from app.repositories.organizations_join_request_repository import (
     create_join_request,
     get_join_request,
+    list_join_requests_by_user,
     list_join_requests_by_organization,
     update_join_request_status,
 )
@@ -57,10 +58,54 @@ async def get_organization_join_requests(
     organization_id: str,
     status: JoinRequestStatus | None = None,
 ) -> list[dict]:
-    return await list_join_requests_by_organization(
+    requests = await list_join_requests_by_organization(
         organization_id=organization_id,
         status=status,
     )
+    if not requests:
+        return []
+
+    user_ids = list({request["user_id"] for request in requests})
+    users = await get_database()["users"].find(
+        {"_id": {"$in": user_ids}},
+        {"_id": 1, "email": 1, "full_name": 1},
+    ).to_list(length=len(user_ids))
+    users_by_id = {user["_id"]: user for user in users}
+
+    for request in requests:
+        requester = users_by_id.get(request["user_id"], {})
+        request["user_email"] = requester.get("email")
+        request["user_full_name"] = requester.get("full_name")
+
+    return requests
+
+
+async def get_user_join_requests(user_id: str) -> list[dict]:
+    """Retrieve the authenticated user's request history with organization names."""
+
+    requests = await list_join_requests_by_user(user_id)
+    if not requests:
+        return []
+
+    organization_ids = list(
+        {request["organization_id"] for request in requests}
+    )
+    organizations = await get_database()["organizations"].find(
+        {"_id": {"$in": organization_ids}},
+        {"_id": 1, "name": 1},
+    ).to_list(length=len(organization_ids))
+    names = {
+        organization["_id"]: organization.get("name")
+        for organization in organizations
+    }
+
+    for request in requests:
+        request["organization_name"] = names.get(
+            request["organization_id"],
+            "Unavailable organization",
+        )
+
+    return requests
 
 
 async def review_join_request(

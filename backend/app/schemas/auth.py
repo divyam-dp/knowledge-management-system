@@ -1,20 +1,15 @@
-import re
-
 from pydantic import BaseModel, Field, field_validator
+
+from app.core.email_validation import validate_email_address
 
 class LoginRequest(BaseModel):
     email: str
-    password: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1)
 
     @field_validator("email")
     @classmethod
     def validate_email(cls, value: str) -> str:
-        value = value.strip().lower()
-        pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-        if not re.fullmatch(pattern, value):
-            raise ValueError("Invalid email address")
-
-        return value
+        return validate_email_address(value)
 
 class AuthenticatedUser(BaseModel):
     id: str
@@ -35,6 +30,7 @@ class OnboardingUser(BaseModel):
     full_name: str
     organization_id: str | None = None
     role: str | None = None
+
 
 class OnboardingTokenResponse(BaseModel):
     access_token: str
