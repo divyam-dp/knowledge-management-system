@@ -24,6 +24,7 @@ export interface Item {
   grantedPermission?: "admin" | "member" | "viewer";
   sharedAt?: string;
   accessStatus?: string;
+  chunk_count?: number;
   deleted?: { by: string; at: string };
 }
 export interface Member { id: string; name: string; email: string; role: Role; joined: string }
@@ -198,6 +199,7 @@ export interface DocumentDto {
   processing_started_at?: string | null;
   processing_completed_at?: string | null;
   deleted_at?: string | null;
+  chunk_count?: number;
 }
 
 export interface DocumentProcessingStatusDto {

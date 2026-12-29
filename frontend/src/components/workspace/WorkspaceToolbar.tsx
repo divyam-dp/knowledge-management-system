@@ -70,7 +70,9 @@ function Menu({
 export type WorkspaceToolbarProps = {
   onNewFolder: () => void;
   onUpload: () => void;
+  onShare: () => void;
   canCreate: boolean;
+  canShare: boolean;
   canEdit: boolean;
   canMove: boolean;
   canDelete: boolean;
@@ -97,7 +99,9 @@ export type WorkspaceToolbarProps = {
 export default function WorkspaceToolbar({
   onNewFolder,
   onUpload,
+  onShare,
   canCreate,
+  canShare,
   canEdit,
   canMove,
   canDelete,
@@ -124,7 +128,7 @@ export default function WorkspaceToolbar({
     <div className="shrink-0 space-y-2">
       <div className="flex flex-wrap items-center gap-1 border-b border-slate-100 pb-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-          <div className="ml-1 mr-1 grid shrink-0 grid-cols-[125px_79px]">
+          <div className="ml-1 mr-1 flex shrink-0 items-center gap-1">
             <Menu
               label="New"
               icon="plus"
@@ -144,14 +148,23 @@ export default function WorkspaceToolbar({
                 },
               ]}
             />
-            <Btn
-              className="!w-[79px] !justify-center !gap-1 !px-1 !text-xs"
-              disabled={!canCreate}
-              icon="upload"
-              onClick={onUpload}
-            >
-              Upload
-            </Btn>
+            <div className="flex items-center gap-1">
+              <Btn
+                disabled={!canCreate}
+                icon="upload"
+                onClick={onUpload}
+              >
+                Upload
+              </Btn>
+              <Btn
+                disabled={!canShare}
+                icon="share"
+                onClick={onShare}
+                title="Share selected document"
+              >
+                Share
+              </Btn>
+            </div>
           </div>
           <span
             aria-hidden="true"

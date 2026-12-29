@@ -6,6 +6,7 @@ import WorkspaceDetailsPanel from "@/components/workspace/WorkspaceDetailsPanel"
 import WorkspaceListView from "@/components/workspace/WorkspaceListView";
 import WorkspaceTableView from "@/components/workspace/WorkspaceTableView";
 import WorkspaceTilesView from "@/components/workspace/WorkspaceTilesView";
+import ShareDialog from "@/components/workspace/ShareDialog";
 import WorkspaceToolbar, {
   type WorkspaceKindFilter,
   type WorkspaceSizeFilter,
@@ -111,6 +112,9 @@ export default function Home() {
   const [sizeFilter, setSizeFilter] = useState<WorkspaceSizeFilter>("all");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareDocumentId, setShareDocumentId] = useState<string | null>(null);
+  const [shareDocumentName, setShareDocumentName] = useState("");
   const [clip, setClip] = useState<{ ids: string[]; mode: "cut" | "copy" } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -227,6 +231,11 @@ export default function Home() {
   const selectedItems = sel
     .map((id) => live.find((item) => item.id === id))
     .filter((item): item is Item => item !== undefined);
+  const canShare =
+    selectedItems.length === 1 &&
+    selectedItems[0].kind === "file" &&
+    !selectedItems[0].deleted &&
+    role !== "VIEWER";
   const canEditSelection =
     selectedItems.length > 0 && selectedItems.every(canEditItem);
   const canMoveSelection =
@@ -322,6 +331,14 @@ export default function Home() {
   const upload = (fl: FileList | null) => {
     if (fl && fl.length) uploadFiles(fl, folder);
   };
+
+  const share = () => {
+    if (!one) return;
+    setShareDocumentId(one.id);
+    setShareDocumentName(one.name);
+    setShareOpen(true);
+  };
+
   const paste = () => {
     if (!clip || clip.mode !== "cut") return;
     move(folder, clip.ids);
@@ -370,7 +387,9 @@ export default function Home() {
       <WorkspaceToolbar
         onNewFolder={newFolder}
         onUpload={() => file.current?.click()}
+        onShare={share}
         canCreate={can}
+        canShare={canShare}
         canEdit={canEditSelection}
         canMove={canMoveSelection}
         canDelete={canDeleteSelection}
@@ -405,6 +424,14 @@ export default function Home() {
           trash(selectedItems.map((item) => item.id));
           setSel([]);
         }}
+      />
+
+      <ShareDialog
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        documentId={shareDocumentId ?? ""}
+        documentName={shareDocumentName}
+        userRole={role}
       />
 
       {clip && (

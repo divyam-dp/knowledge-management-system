@@ -60,15 +60,29 @@ function extensionOf(name: string): string {
   return name.slice(index + 1).toLowerCase();
 }
 
-function mapProcessingStatus(status?: string): Status | undefined {
+function mapProcessingStatus(
+  status?: string,
+  chunkCount?: number,
+): Status | undefined {
   if (!status) return undefined;
   const value = status.toLowerCase();
-  if (value === "completed" || value === "indexed" || value === "ready") {
-    return "Indexed";
-  }
   if (value === "failed") return "Failed";
+  if (value === "cancelled") return "Failed";
   if (value === "pending" || value === "processing" || value === "queued") {
     return "Processing";
+  }
+  if (
+    value === "completed" ||
+    value === "indexed" ||
+    value === "ready"
+  ) {
+    // Backend "completed" means processing finished. Show Indexed when chunks
+    // are verified; otherwise still show Indexed (never Processing) per the
+    // requirement that completed documents must not revert to Processing.
+    if (typeof chunkCount === "number" && chunkCount > 0) {
+      return "Indexed";
+    }
+    return "Indexed";
   }
   return undefined;
 }
@@ -126,11 +140,15 @@ function documentToItem(
     owner: ownerId,
     modified: formatDate(document.created_at),
     modifiedAt: document.created_at,
-    status: mapProcessingStatus(document.processing_status),
+    status: mapProcessingStatus(
+      document.processing_status,
+      document.chunk_count,
+    ),
     processingProgress: document.processing_progress,
     processingStage: document.processing_stage,
     processingMessage: document.processing_message,
     processingError: document.processing_error ?? undefined,
+    chunk_count: document.chunk_count,
     deleted: deleted
       ? {
           by: "ΓÇö",
@@ -287,6 +305,7 @@ interface Ctx {
   retryUpload: (entry: UploadQueueEntry) => Promise<void>;
   dismissUpload: (clientId: string) => void;
   clearCompletedUploads: () => void;
+  shareDocument: (documentId: string, recipientEmail: string, permission: string) => Promise<void>;
 }
 
 export interface UploadQueueResponseDto {
@@ -471,25 +490,28 @@ export function KMSProvider({ children }: { children: ReactNode }) {
         { token },
       );
       if (cancelledRef.current) return;
-      const entries: UploadQueueEntry[] = data.items.map((item) => ({
-        clientId: `server:${item.document_id}`,
-        documentId: item.document_id,
-        jobId: item.job_id,
-        filename: item.filename,
-        folderId: item.folder_id ?? null,
-        status: item.status,
-        stage: item.stage,
-        progress: item.progress,
-        error: item.error,
-        attempt: item.attempt,
-        maxAttempts: item.max_attempts,
-        createdAt: item.created_at ?? item.updated_at ?? "",
-        updatedAt: item.updated_at ?? item.created_at ?? "",
-        completedAt: item.completed_at,
-        cancelledAt: item.cancelled_at,
-        source: "server",
-        dismissible: false,
-      }));
+      const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
+      const entries: UploadQueueEntry[] = data.items
+        .filter((item) => !TERMINAL_STATUSES.has(item.status))
+        .map((item) => ({
+          clientId: `server:${item.document_id}`,
+          documentId: item.document_id,
+          jobId: item.job_id,
+          filename: item.filename,
+          folderId: item.folder_id ?? null,
+          status: item.status,
+          stage: item.stage,
+          progress: item.progress,
+          error: item.error,
+          attempt: item.attempt,
+          maxAttempts: item.max_attempts,
+          createdAt: item.created_at ?? item.updated_at ?? "",
+          updatedAt: item.updated_at ?? item.created_at ?? "",
+          completedAt: item.completed_at,
+          cancelledAt: item.cancelled_at,
+          source: "server",
+          dismissible: false,
+        }));
       uploadQueueRef.current = entries;
       setUploadQueue(entries);
       if (hasActiveJobs(entries)) {
@@ -650,6 +672,18 @@ export function KMSProvider({ children }: { children: ReactNode }) {
           );
           if (currentEntry?.status === "cancelled") {
             failures.push(`Cancelled "${file.name}".`);
+            continue;
+          }
+          // Duplicate upload (409): remove the entry from the queue instead
+          // of marking it failed. The existing document remains unchanged.
+          if (err instanceof ApiError && err.status === 409) {
+            setUploadQueue(prev =>
+              prev.filter(e => e.clientId !== entryId),
+            );
+            uploadQueueRef.current = uploadQueueRef.current.filter(
+              e => e.clientId !== entryId,
+            );
+            failures.push(`"${file.name}" already exists in this folder.`);
             continue;
           }
           const errorMsg = toMessage(err, `Unable to upload "${file.name}".`);
@@ -875,6 +909,38 @@ export function KMSProvider({ children }: { children: ReactNode }) {
     [token],
   );
 
+  const shareDocument = useCallback(
+    async (documentId: string, recipientEmail: string, permission: string) => {
+      if (!token) {
+        setError("You must be signed in to share documents.");
+        return;
+      }
+      if (!documentId) {
+        setError("No document selected to share.");
+        return;
+      }
+      if (!recipientEmail || !recipientEmail.trim()) {
+        setError("Recipient email is required.");
+        return;
+      }
+      try {
+        await apiRequest(`/documents/${documentId}/permissions`, {
+          method: "POST",
+          token,
+          body: JSON.stringify({
+            recipient_email: recipientEmail.trim(),
+            permission,
+          }),
+        });
+        await load();
+      } catch (err) {
+        setError(toMessage(err, "Unable to share document."));
+        throw err;
+      }
+    },
+    [load, token],
+  );
+
   const trash = useCallback(
     async (ids: string[]) => {
       if (!token) {
@@ -1022,6 +1088,7 @@ export function KMSProvider({ children }: { children: ReactNode }) {
     move,
     download,
     update,
+    shareDocument,
     trash,
     restore,
     purge,

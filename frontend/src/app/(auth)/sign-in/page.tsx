@@ -48,7 +48,7 @@ export default function Page() {
     setLoading(true);
     try {
       const session = await login(normalizedEmail, password);
-      router.replace(session.onboarding ? "/onboarding" : "/");
+      router.replace(session.onboarding ? "/organization" : "/");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to sign in. Please try again.");
     } finally {

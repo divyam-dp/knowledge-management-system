@@ -30,7 +30,7 @@ interface AuthContextValue {
     fullName: string,
     email: string,
     password: string,
-    organizationName: string
+    // organizationName: string
   ) => Promise<void>;
   logout: () => void;
 }
@@ -175,15 +175,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       fullName: string,
       email: string,
       password: string,
-      organizationName: string
+      // organizationName: string
     ) => {
-      await apiRequest("/users/", {
+      await apiRequest("/auth/signup/", {
         method: "POST",
         body: JSON.stringify({
           full_name: fullName,
           email,
           password,
-          parent_organization_name: organizationName,
+          // parent_organization_name: organizationName,
         }),
       });
     },
