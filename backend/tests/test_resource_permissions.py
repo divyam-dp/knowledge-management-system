@@ -43,6 +43,7 @@ def setup_collection(monkeypatch):
 
     collection.find_one = AsyncMock(return_value=None)
     collection.find_one_and_update = AsyncMock(return_value=None)
+    collection.update_one = AsyncMock()
     collection.delete_one = AsyncMock()
     collection.delete_many = AsyncMock()
     collection.create_index = AsyncMock()
@@ -115,6 +116,8 @@ async def test_get_resource_permission_returns_permission(monkeypatch):
         "resource_id": "doc-1",
         "organization_id": "org-1",
         "user_id": "user-1",
+        "status": {"$ne": "revoked"},
+        "revoked_at": None,
     })
 
 
@@ -162,6 +165,8 @@ async def test_get_resource_permissions_returns_records(monkeypatch):
         "resource_type": "document",
         "resource_id": "doc-1",
         "organization_id": "org-1",
+        "status": {"$ne": "revoked"},
+        "revoked_at": None,
     })
 
 
@@ -219,6 +224,8 @@ async def test_get_user_resource_permissions_returns_records(
         "user_id": "user-1",
         "organization_id": "org-1",
         "resource_type": "document",
+        "status": {"$ne": "revoked"},
+        "revoked_at": None,
     })
 
 
@@ -255,6 +262,8 @@ async def test_batch_permission_lookup_returns_records(monkeypatch):
         "resource_id": {"$in": ["doc-1", "doc-2"]},
         "organization_id": "org-1",
         "user_id": "user-1",
+        "status": {"$ne": "revoked"},
+        "revoked_at": None,
     })
 
 
@@ -275,6 +284,8 @@ async def test_batch_permission_lookup_deduplicates_ids(monkeypatch):
         "resource_id": {"$in": ["doc-1", "doc-2"]},
         "organization_id": "org-1",
         "user_id": "user-1",
+        "status": {"$ne": "revoked"},
+        "revoked_at": None,
     })
 
 
@@ -433,8 +444,8 @@ async def test_upsert_rejects_empty_identifiers(monkeypatch):
 async def test_revoke_resource_permission_returns_true(monkeypatch):
     collection = setup_collection(monkeypatch)
 
-    collection.delete_one.return_value = MagicMock(
-        deleted_count=1
+    collection.update_one.return_value = MagicMock(
+        modified_count=1
     )
 
     result = await repository.revoke_resource_permission(
@@ -445,12 +456,17 @@ async def test_revoke_resource_permission_returns_true(monkeypatch):
 
     assert result is True
 
-    collection.delete_one.assert_awaited_once_with({
+    collection.update_one.assert_awaited_once()
+    args, kwargs = collection.update_one.call_args
+    assert args[0] == {
         "resource_type": "document",
         "resource_id": "doc-1",
         "organization_id": "org-1",
         "user_id": "user-1",
-    })
+        "status": {"$ne": "revoked"},
+        "revoked_at": None,
+    }
+    assert kwargs == {}
 
 
 @pytest.mark.asyncio
@@ -493,11 +509,14 @@ async def test_delete_resource_permissions_returns_deleted_count(
 
     assert result == 3
 
-    collection.delete_many.assert_awaited_once_with({
-        "resource_type": "document",
-        "resource_id": "doc-1",
-        "organization_id": "org-1",
-    })
+    collection.delete_many.assert_awaited_once_with(
+        {
+            "resource_type": "document",
+            "resource_id": "doc-1",
+            "organization_id": "org-1",
+        },
+        session=None,
+    )
 
 
 @pytest.mark.asyncio
@@ -528,7 +547,7 @@ async def test_initialize_resource_permission_indexes(monkeypatch):
 
     await repository.initialize_resource_permission_indexes()
 
-    assert collection.create_index.await_count == 4
+    assert collection.create_index.await_count == 5
 
     calls = collection.create_index.await_args_list
 
@@ -571,6 +590,16 @@ async def test_initialize_resource_permission_indexes(monkeypatch):
             ],
             {
                 "name": "document_acl_visibility_lookup",
+            },
+        ),
+        (
+            [
+                ("recipient_organization_id", ASCENDING),
+                ("user_id", ASCENDING),
+                ("status", ASCENDING),
+            ],
+            {
+                "name": "recipient_organization_user_permissions",
             },
         ),
     ]

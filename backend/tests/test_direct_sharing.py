@@ -177,9 +177,23 @@ async def test_permission_lookup_excludes_revoked_grants(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("role", ["member", "viewer"])
-async def test_non_admin_roles_cannot_share_or_revoke(role):
+async def test_non_admin_roles_cannot_share_or_revoke(role, monkeypatch):
     source_user = user(role, organization_id="org-a")
     document = {"id": "doc-1", "organization_id": "org-a"}
+
+    if role == "member":
+        monkeypatch.setattr(
+            permissions,
+            "get_membership",
+            AsyncMock(
+                return_value={"status": "active", "role": "member"}
+            ),
+        )
+        monkeypatch.setattr(
+            permissions,
+            "get_resource_permission",
+            AsyncMock(return_value=None),
+        )
 
     with pytest.raises(HTTPException) as share_error:
         await permissions.ensure_can_share_document(
@@ -618,6 +632,13 @@ async def test_vector_search_includes_only_active_shared_source_document(monkeyp
         vector_search_service,
         "get_document_access_levels",
         AsyncMock(return_value={"doc-1": "viewer"}),
+    )
+    monkeypatch.setattr(
+        vector_search_service,
+        "get_membership",
+        AsyncMock(
+            return_value={"status": "active", "role": "member"}
+        ),
     )
 
     result = await vector_search_service.semantic_search(

@@ -42,6 +42,7 @@ def make_search_context(
     candidates,
     documents,
     permission_records=None,
+    access_levels=None,
 ):
     chunk_cursor = MagicMock()
     chunk_cursor.to_list = AsyncMock(return_value=candidates)
@@ -60,24 +61,29 @@ def make_search_context(
     }.__getitem__
 
     encode_query = MagicMock(return_value=EMBEDDING)
-    get_membership = AsyncMock(return_value=membership)
-    get_permissions = AsyncMock(return_value=permission_records or [])
+    get_membership_mock = AsyncMock(return_value=membership)
+    list_active_permissions_mock = AsyncMock(
+        return_value=permission_records or []
+    )
+    get_access_levels_mock = AsyncMock(return_value=access_levels or {})
 
     monkeypatch.setattr(service, "get_database", lambda: db)
     monkeypatch.setattr(service, "encode_query", encode_query)
-    monkeypatch.setattr(service, "get_membership", get_membership)
+    monkeypatch.setattr(service, "get_membership", get_membership_mock)
     monkeypatch.setattr(
-        service,
-        "get_user_resource_permissions_for_resources",
-        get_permissions,
+        service, "list_active_permissions_for_user", list_active_permissions_mock
+    )
+    monkeypatch.setattr(
+        service, "get_document_access_levels", get_access_levels_mock
     )
 
     return SimpleNamespace(
         chunk_collection=chunk_collection,
         document_collection=document_collection,
         encode_query=encode_query,
-        get_membership=get_membership,
-        get_permissions=get_permissions,
+        get_membership=get_membership_mock,
+        list_active_permissions=list_active_permissions_mock,
+        get_document_access_levels=get_access_levels_mock,
     )
 
 
@@ -89,6 +95,7 @@ async def test_org_admin_roles_can_read_any_document(monkeypatch, role):
         membership={"role": role, "status": "active"},
         candidates=[make_chunk()],
         documents=[make_document()],
+        access_levels={"doc-1": role},
     )
 
     results = await service.semantic_search(
@@ -101,12 +108,18 @@ async def test_org_admin_roles_can_read_any_document(monkeypatch, role):
     assert len(results) == 1
     assert results[0]["document_name"] == "policy.txt"
     assert "access_level" not in results[0]
-    context.get_permissions.assert_not_awaited()
 
     pipeline = context.chunk_collection.aggregate.call_args.args[0]
     vector_stage = pipeline[0]["$vectorSearch"]
     assert vector_stage["index"] == service.INDEX_NAME
     assert vector_stage["queryVector"] == EMBEDDING
+
+    context.get_document_access_levels.assert_awaited_once()
+    call_args = context.get_document_access_levels.await_args
+    assert call_args.kwargs["current_user"] == {
+        "id": "admin-1",
+        "organization_id": "org-1",
+    }
 
 
 @pytest.mark.asyncio
@@ -135,7 +148,7 @@ async def test_invalid_membership_returns_no_results(monkeypatch, membership):
 
     assert results == []
     context.encode_query.assert_not_called()
-    context.get_permissions.assert_not_awaited()
+    context.list_active_permissions.assert_not_awaited()
     context.chunk_collection.aggregate.assert_not_awaited()
 
 
@@ -150,6 +163,7 @@ async def test_member_can_read_owned_document(monkeypatch, owner_field):
         membership={"role": "member", "status": "active"},
         candidates=[make_chunk()],
         documents=[make_document(**{owner_field: "user-1"})],
+        access_levels={"doc-1": "owner"},
     )
 
     results = await service.semantic_search(
@@ -161,6 +175,13 @@ async def test_member_can_read_owned_document(monkeypatch, owner_field):
 
     assert len(results) == 1
     assert results[0]["document_name"] == "policy.txt"
+
+    context.get_document_access_levels.assert_awaited_once()
+    call_args = context.get_document_access_levels.await_args
+    assert call_args.kwargs["current_user"] == {
+        "id": "user-1",
+        "organization_id": "org-1",
+    }
 
 
 @pytest.mark.asyncio
@@ -174,9 +195,7 @@ async def test_member_can_read_explicitly_shared_document(
         membership={"role": "member", "status": "active"},
         candidates=[make_chunk()],
         documents=[make_document()],
-        permission_records=[
-            {"resource_id": "doc-1", "permission": permission}
-        ],
+        access_levels={"doc-1": permission},
     )
 
     results = await service.semantic_search(
@@ -187,12 +206,15 @@ async def test_member_can_read_explicitly_shared_document(
     )
 
     assert len(results) == 1
-    context.get_permissions.assert_awaited_once_with(
-        resource_ids=["doc-1"],
-        user_id="user-1",
-        organization_id="org-1",
-        resource_type="document",
-    )
+    context.get_document_access_levels.assert_awaited_once()
+    call_args = context.get_document_access_levels.await_args
+    assert call_args.kwargs["current_user"] == {
+        "id": "user-1",
+        "organization_id": "org-1",
+    }
+    documents_arg = call_args.kwargs["documents"]
+    assert len(documents_arg) == 1
+    assert documents_arg[0]["_id"] == "doc-1"
 
 
 @pytest.mark.asyncio
@@ -212,7 +234,7 @@ async def test_member_without_valid_permission_gets_no_results(
         membership={"role": "member", "status": "active"},
         candidates=[make_chunk()],
         documents=[make_document()],
-        permission_records=permission_records,
+        access_levels={"doc-1": None},
     )
 
     results = await service.semantic_search(
@@ -241,6 +263,7 @@ async def test_results_preserve_order_apply_top_k_and_filter_documents(
             make_document("doc-1", name="one.txt", owner_id="user-1"),
             make_document("doc-2", name="two.txt", created_by="user-1"),
         ],
+        access_levels={"doc-1": "owner", "doc-2": "owner"},
     )
 
     results = await service.semantic_search(
@@ -257,13 +280,15 @@ async def test_results_preserve_order_apply_top_k_and_filter_documents(
     assert [result["score"] for result in results] == [0.9, 0.8]
 
     document_query = context.document_collection.find.call_args.args[0]
-    assert document_query["organization_id"] == "org-1"
+    assert document_query["organization_id"] == {"$in": ["org-1"]}
     assert document_query["is_deleted"] == {"$ne": True}
 
-    projection = context.document_collection.find.call_args.args[1]
-    assert {"owner_id", "created_by", "uploaded_by"} <= set(projection)
-    assert "access_level" not in projection
-    assert "allowed_user_ids" not in projection
+    context.get_document_access_levels.assert_awaited_once()
+    call_args = context.get_document_access_levels.await_args
+    assert call_args.kwargs["current_user"] == {
+        "id": "user-1",
+        "organization_id": "org-1",
+    }
 
 
 @pytest.mark.asyncio
@@ -283,4 +308,5 @@ async def test_missing_documents_return_no_results(monkeypatch):
     )
 
     assert results == []
-    context.get_permissions.assert_not_awaited()
+    context.list_active_permissions.assert_awaited_once()
+    context.get_document_access_levels.assert_not_awaited()

@@ -39,8 +39,20 @@ def setup_search(monkeypatch, candidates, documents, access_levels):
     )
     monkeypatch.setattr(
         service,
+        "list_active_permissions_for_user",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        service,
         "get_document_access_levels",
         AsyncMock(return_value=access_levels),
+    )
+    monkeypatch.setattr(
+        service,
+        "get_membership",
+        AsyncMock(
+            return_value={"status": "active", "role": "member"}
+        ),
     )
 
     return chunk_collection, document_collection
@@ -73,6 +85,13 @@ def test_rejects_invalid_embedding_dimension(monkeypatch):
     monkeypatch.setattr(
         service, "encode_query",
         lambda query: [0.1] * 100,
+    )
+    monkeypatch.setattr(
+        service,
+        "get_membership",
+        AsyncMock(
+            return_value={"status": "active", "role": "member"}
+        ),
     )
 
     with pytest.raises(RuntimeError, match="embedding dimension"):

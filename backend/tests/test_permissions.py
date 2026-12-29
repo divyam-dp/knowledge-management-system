@@ -67,4 +67,5 @@ async def test_acl_lookup_uses_correct_resource_and_user(monkeypatch):
         resource_id="doc-1",
         organization_id="org-1",
         user_id="user-1",
+        recipient_organization_id="org-1",
     )

@@ -44,6 +44,8 @@ async def test_batch_lookup_queries_user_permissions_for_resources(
         "resource_id": {"$in": ["doc-1", "doc-2"]},
         "organization_id": "org-1",
         "user_id": "user-1",
+        "status": {"$ne": "revoked"},
+        "revoked_at": None,
     }
     cursor.to_list.assert_awaited_once_with(length=None)
     assert result[0]["id"] == "perm-1"

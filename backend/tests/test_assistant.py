@@ -28,6 +28,23 @@ async def test_ask_assistant_generates_grounded_answer(monkeypatch):
         "semantic_search",
         semantic_search,
     )
+    monkeypatch.setattr(
+        assistant_service,
+        "get_document_by_id",
+        AsyncMock(
+            return_value={
+                "_id": "doc-1",
+                "organization_id": "org-1",
+                "name": "policy.txt",
+                "is_deleted": False,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        assistant_service,
+        "get_document_access_level",
+        AsyncMock(return_value="owner"),
+    )
 
     create = AsyncMock(
         return_value=SimpleNamespace(

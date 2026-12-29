@@ -11,13 +11,30 @@ from app.repositories import document_repository as repo
 def collection_mock(monkeypatch):
     collection = MagicMock()
     collection.find_one = AsyncMock()
+    collection.find_one_and_update = AsyncMock()
     collection.insert_one = AsyncMock()
     collection.delete_one = AsyncMock()
 
     db = MagicMock()
     db.__getitem__.return_value = collection
 
+    class _FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def with_transaction(self, callback):
+            return await callback(self)
+
+    session = _FakeSession()
+    db.client.start_session = MagicMock(return_value=session)
+
     monkeypatch.setattr(repo, "get_database", lambda: db)
+    monkeypatch.setattr(
+        repo, "cancel_document_processing_jobs", AsyncMock()
+    )
     return collection
 
 
@@ -174,34 +191,32 @@ async def test_rename_document_returns_none_when_missing(collection_mock):
 
 @pytest.mark.asyncio
 async def test_soft_delete_document_sets_deleted_status(collection_mock):
-    collection_mock.update_one = AsyncMock(
-        return_value=MagicMock(matched_count=1)
+    now = datetime.now(timezone.utc)
+    collection_mock.find_one_and_update = AsyncMock(
+        return_value={
+            "_id": "doc-1",
+            "name": "report.txt",
+            "is_deleted": True,
+            "deleted_at": now,
+        }
     )
-    collection_mock.find_one.return_value = {
-        "_id": "doc-1",
-        "name": "report.txt",
-        "is_deleted": True,
-        "deleted_at": datetime.now(timezone.utc),
-    }
 
     result = await repo.soft_delete_document("doc-1")
 
     assert result["id"] == "doc-1"
     assert result["is_deleted"] is True
-    assert isinstance(result["deleted_at"], datetime)
-    collection_mock.update_one.assert_awaited_once()
+    assert result["deleted_at"] == now
+    collection_mock.find_one_and_update.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_soft_delete_document_returns_none_when_missing(collection_mock):
-    collection_mock.update_one = AsyncMock(
-        return_value=MagicMock(matched_count=0)
-    )
+    collection_mock.find_one_and_update = AsyncMock(return_value=None)
 
     result = await repo.soft_delete_document("missing")
 
     assert result is None
-    collection_mock.find_one.assert_not_awaited()
+    collection_mock.find_one_and_update.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -4,7 +4,9 @@ import logging
 
 from app.db.mongodb import get_database
 from app.core.permissions import get_document_access_levels
+from app.schemas.organizations import MembershipStatus, OrgRole
 from app.services.embedding_service import encode_query
+from app.repositories.organizations_member_repository import get_membership
 from app.repositories.resource_permission_repository import (
     list_active_permissions_for_user,
 )
@@ -55,6 +57,24 @@ async def semantic_search(
     organization_id = organization_id.strip()
     user_id = user_id.strip()
     query = query.strip()
+
+    # Validate active membership before expensive vector-search operations.
+    membership = await get_membership(
+        organization_id=organization_id,
+        user_id=user_id,
+    )
+    if (
+        membership is None
+        or membership.get("status") != MembershipStatus.ACTIVE.value
+        or membership.get("role")
+        not in {
+            OrgRole.OWNER.value,
+            OrgRole.ADMIN.value,
+            OrgRole.MEMBER.value,
+            OrgRole.VIEWER.value,
+        }
+    ):
+        return []
 
     db = get_database()
     chunk_collection = db[CHUNK_COLLECTION]
