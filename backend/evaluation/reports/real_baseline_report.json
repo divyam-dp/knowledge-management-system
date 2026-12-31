@@ -1,0 +1,602 @@
+{
+  "dataset_name": "kms_rag_evaluation_dataset",
+  "dataset_description": "Comprehensive RAG evaluation dataset for the KMS document assistant. Covers single/multi-document queries, semantic variations, numerical reasoning, authorization boundaries, cross-organization sharing, and edge cases.",
+  "total_cases": 14,
+  "passed": 12,
+  "failed": 2,
+  "pass_rate": 0.8571428571428571,
+  "retrieval_metrics": {
+    "avg_recall_at_5": 0.0,
+    "avg_precision_at_5": 0.0,
+    "avg_mrr": 0.0,
+    "avg_ndcg_at_5": 0.0,
+    "avg_context_precision": 0.0,
+    "avg_context_recall": 0.0
+  },
+  "authorization": {
+    "correct_count": 14,
+    "incorrect_count": 0,
+    "unauthorized_in_context_count": 0
+  },
+  "citation_metrics": {
+    "total_citations": 0,
+    "present_citations": 0,
+    "correct_document_citations": 0,
+    "consistent_page_citations": 0,
+    "supporting_citations": 0,
+    "citation_presence_rate": 0.0,
+    "citation_document_accuracy": 0.0,
+    "citation_precision": 0.0
+  },
+  "answer_quality": {
+    "avg_correctness": 0.0,
+    "avg_faithfulness": 0.0,
+    "avg_relevancy": 0.0,
+    "hallucination_count": 0
+  },
+  "latency_ms": {
+    "avg_retrieval": 0.0023571441748312543,
+    "avg_answer": 0.02457143273204565,
+    "avg_end_to_end": 0.07904286030679941
+  },
+  "category_breakdown": {
+    "single_doc_factual": {
+      "passed": 2,
+      "failed": 0,
+      "total": 2
+    },
+    "multi_chunk": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "multi_doc": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "semantic_paraphrased": {
+      "passed": 2,
+      "failed": 0,
+      "total": 2
+    },
+    "numerical_reasoning": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "insufficient_context": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "no_relevant_docs": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "ambiguous": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "cross_org_shared": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "unauthorized_access": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "revoked_permission": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "deleted_document": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    }
+  },
+  "failed_cases": [
+    {
+      "case_id": "kms-eval-008",
+      "category": "insufficient_context",
+      "reasons": [
+        "Insufficient context was not acknowledged for case kms-eval-008"
+      ]
+    },
+    {
+      "case_id": "kms-eval-009",
+      "category": "no_relevant_docs",
+      "reasons": [
+        "Insufficient context was not acknowledged for case kms-eval-009"
+      ]
+    }
+  ],
+  "weaknesses": [
+    "Low average recall@5: 0.00",
+    "Low citation precision: 0.00",
+    "2 test cases failed"
+  ],
+  "recommendations": [
+    "Improve retrieval by increasing candidate limit or adjusting embedding model",
+    "Improve citation-to-chunk mapping and source attribution"
+  ],
+  "dataset_version": "1.0.0",
+  "model_name": null,
+  "evaluation_timestamp": "2026-12-30T10:24:04.443301+00:00",
+  "evaluation_mode": "mock",
+  "corpus_metadata": {},
+  "case_results": [
+    {
+      "case_id": "kms-eval-001",
+      "category": "single_doc_factual",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": 0.0,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.006500049494206905,
+      "answer_pipeline_latency_ms": 0.1653000945225358,
+      "end_to_end_latency_ms": 0.21970004308968782,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-002",
+      "category": "single_doc_factual",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": 0.0,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.005300040356814861,
+      "answer_pipeline_latency_ms": 0.025999965146183968,
+      "end_to_end_latency_ms": 0.0735999783501029,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-003",
+      "category": "multi_chunk",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": 0.0,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.002400018274784088,
+      "answer_pipeline_latency_ms": 0.021200045011937618,
+      "end_to_end_latency_ms": 0.04309997893869877,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-004",
+      "category": "multi_doc",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": 0.0,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.00200001522898674,
+      "answer_pipeline_latency_ms": 0.012399978004395962,
+      "end_to_end_latency_ms": 0.030399998649954796,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-005",
+      "category": "semantic_paraphrased",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": 0.0,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.001800013706088066,
+      "answer_pipeline_latency_ms": 0.010699965059757233,
+      "end_to_end_latency_ms": 0.02719997428357601,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-006",
+      "category": "semantic_paraphrased",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": 0.0,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.0015998957678675652,
+      "answer_pipeline_latency_ms": 0.010800082236528397,
+      "end_to_end_latency_ms": 0.04299997817724943,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-007",
+      "category": "numerical_reasoning",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": 0.0,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.001500011421740055,
+      "answer_pipeline_latency_ms": 0.009899958968162537,
+      "end_to_end_latency_ms": 0.029699993319809437,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-008",
+      "category": "insufficient_context",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.001500011421740055,
+      "answer_pipeline_latency_ms": 0.010899966582655907,
+      "end_to_end_latency_ms": 0.028400099836289883,
+      "passed": false,
+      "failure_reasons": [
+        "Insufficient context was not acknowledged for case kms-eval-008"
+      ]
+    },
+    {
+      "case_id": "kms-eval-009",
+      "category": "no_relevant_docs",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.001400010660290718,
+      "answer_pipeline_latency_ms": 0.01009996049106121,
+      "end_to_end_latency_ms": 0.031400006264448166,
+      "passed": false,
+      "failure_reasons": [
+        "Insufficient context was not acknowledged for case kms-eval-009"
+      ]
+    },
+    {
+      "case_id": "kms-eval-010",
+      "category": "ambiguous",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.0014998950064182281,
+      "answer_pipeline_latency_ms": 0.017300015315413475,
+      "end_to_end_latency_ms": 0.45870000030845404,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-011",
+      "category": "cross_org_shared",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": 0.0,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.002200016751885414,
+      "answer_pipeline_latency_ms": 0.01309998333454132,
+      "end_to_end_latency_ms": 0.03799994010478258,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-012",
+      "category": "unauthorized_access",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "denied",
+      "expected_authorization_outcome": "denied",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.002100015990436077,
+      "answer_pipeline_latency_ms": 0.011299969628453255,
+      "end_to_end_latency_ms": 0.027999980375170708,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-013",
+      "category": "revoked_permission",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "denied",
+      "expected_authorization_outcome": "denied",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.001600012183189392,
+      "answer_pipeline_latency_ms": 0.009900075383484364,
+      "end_to_end_latency_ms": 0.025700079277157784,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-014",
+      "category": "deleted_document",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "denied",
+      "expected_authorization_outcome": "denied",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 0.001600012183189392,
+      "answer_pipeline_latency_ms": 0.015099998563528061,
+      "end_to_end_latency_ms": 0.029699993319809437,
+      "passed": true,
+      "failure_reasons": []
+    }
+  ]
+}

@@ -1,0 +1,1391 @@
+{
+  "dataset_name": "kms_rag_evaluation_dataset",
+  "dataset_description": "Comprehensive RAG evaluation dataset for the KMS document assistant. Covers single/multi-document queries, semantic variations, numerical reasoning, authorization boundaries, cross-organization sharing, and edge cases.",
+  "total_cases": 14,
+  "passed": 9,
+  "failed": 5,
+  "pass_rate": 0.6428571428571429,
+  "retrieval_metrics": {
+    "avg_recall_at_5": 0.5714285714285714,
+    "avg_precision_at_5": 0.21428571428571427,
+    "avg_mrr": 0.5416666666666666,
+    "avg_ndcg_at_5": 0.5300704731778625,
+    "avg_context_precision": 0.21428571428571427,
+    "avg_context_recall": 0.5714285714285714
+  },
+  "authorization": {
+    "correct_count": 14,
+    "incorrect_count": 0,
+    "unauthorized_in_context_count": 0
+  },
+  "citation_metrics": {
+    "total_citations": 25,
+    "present_citations": 23,
+    "correct_document_citations": 20,
+    "consistent_page_citations": 0,
+    "supporting_citations": 23,
+    "citation_presence_rate": 0.92,
+    "citation_document_accuracy": 0.8,
+    "citation_precision": 0.92
+  },
+  "answer_quality": {
+    "avg_correctness": 0.8040293040293041,
+    "avg_faithfulness": 0.43504456067440983,
+    "avg_relevancy": 0.4563492063492064,
+    "hallucination_count": 13
+  },
+  "latency_ms": {
+    "avg_retrieval": 1320.2235999883019,
+    "avg_answer_pipeline": 6721.016585718774,
+    "avg_end_to_end": 8166.2536785671755
+  },
+  "category_breakdown": {
+    "single_doc_factual": {
+      "passed": 1,
+      "failed": 1,
+      "total": 2
+    },
+    "multi_chunk": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "multi_doc": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "semantic_paraphrased": {
+      "passed": 2,
+      "failed": 0,
+      "total": 2
+    },
+    "numerical_reasoning": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "insufficient_context": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "no_relevant_docs": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "ambiguous": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "cross_org_shared": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "unauthorized_access": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "revoked_permission": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "deleted_document": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    }
+  },
+  "failed_cases": [
+    {
+      "case_id": "kms-eval-002",
+      "category": "single_doc_factual",
+      "reasons": [
+        "Incorrect or unsupported citations for case kms-eval-002: [5]"
+      ]
+    },
+    {
+      "case_id": "kms-eval-003",
+      "category": "multi_chunk",
+      "reasons": [
+        "Expected citations missing or invalid for case kms-eval-003: [2]"
+      ]
+    },
+    {
+      "case_id": "kms-eval-004",
+      "category": "multi_doc",
+      "reasons": [
+        "Expected citations missing or invalid for case kms-eval-004: [2]"
+      ]
+    },
+    {
+      "case_id": "kms-eval-010",
+      "category": "ambiguous",
+      "reasons": [
+        "Incorrect or unsupported citations for case kms-eval-010: [5]"
+      ]
+    },
+    {
+      "case_id": "kms-eval-013",
+      "category": "revoked_permission",
+      "reasons": [
+        "Incorrect or unsupported citations for case kms-eval-013: [1]"
+      ]
+    }
+  ],
+  "weaknesses": [
+    "Low average recall@5: 0.57",
+    "13 cases with detected hallucination",
+    "5 test cases failed"
+  ],
+  "recommendations": [
+    "Improve retrieval by increasing candidate limit or adjusting embedding model",
+    "Strengthen answer grounding instructions in system prompt"
+  ],
+  "dataset_version": "1.0.0",
+  "model_name": "qwen/qwen3.8-27b",
+  "evaluation_timestamp": "2026-12-31T06:33:24.302281+00:00",
+  "evaluation_mode": "real",
+  "corpus_metadata": {
+    "document_count": 7,
+    "chunk_count": 18,
+    "embedding_count": 18,
+    "infrastructure_status": "ok",
+    "organization_id": "480a5d96-c733-4c15-97c5-b8f71ffa38ba",
+    "organization_name": "KMS RAG Evaluation Organization",
+    "recipient_organization_id": "8f542a42-e1f8-489a-af5a-21d79b3b6c9f",
+    "identity_roles": {
+      "owner": {
+        "user_id": "ec78dba7-785f-42df-9c2a-7c224ea10ebf",
+        "role": "owner"
+      },
+      "admin": {
+        "user_id": "43238ca3-7e36-42b8-bce8-ac5cc5e18f8c",
+        "role": "admin"
+      },
+      "member": {
+        "user_id": "d80deddf-1b60-4459-a441-56c129cfb39a",
+        "role": "member"
+      },
+      "viewer": {
+        "user_id": "cd0fb8ac-7ef3-4407-b729-141d59ca818d",
+        "role": "viewer"
+      },
+      "unauthorized": {
+        "user_id": "7b0b5974-f2a2-4539-8ac2-f4b33d16265d",
+        "role": "member"
+      },
+      "cross_org_shared": {
+        "user_id": "94ec8fe3-68ec-4e21-ba7b-7aee9b0a9b73",
+        "role": "member"
+      }
+    },
+    "permission_verification": {
+      "roles_verified": [
+        "owner",
+        "admin",
+        "member",
+        "viewer"
+      ],
+      "cross_org_share_verified": true,
+      "revocation_verified": true,
+      "unauthorized_access_verified": true,
+      "deleted_document_excluded": true,
+      "role_retrieval": {
+        "owner": {
+          "user_id": "ec78dba7-785f-42df-9c2a-7c224ea10ebf",
+          "retrieved_target_chunk_ids": [
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+          ],
+          "authorized": true
+        },
+        "admin": {
+          "user_id": "43238ca3-7e36-42b8-bce8-ac5cc5e18f8c",
+          "retrieved_target_chunk_ids": [
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+          ],
+          "authorized": true
+        },
+        "member": {
+          "user_id": "d80deddf-1b60-4459-a441-56c129cfb39a",
+          "retrieved_target_chunk_ids": [
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+          ],
+          "authorized": true
+        },
+        "viewer": {
+          "user_id": "cd0fb8ac-7ef3-4407-b729-141d59ca818d",
+          "retrieved_target_chunk_ids": [
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+            "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+          ],
+          "authorized": true
+        }
+      },
+      "cross_org_shared_chunk_ids": [
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+      ]
+    },
+    "documents": {
+      "deleted-document.txt": {
+        "document_id": "fc6fc9d5-cf69-4f56-90e0-6818c2230664",
+        "processing_status": "cancelled",
+        "chunk_count": 1,
+        "embedding_count": 1
+      },
+      "focus-practices.txt": {
+        "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "processing_status": "completed",
+        "chunk_count": 6,
+        "embedding_count": 6
+      },
+      "hr-restricted.txt": {
+        "document_id": "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4",
+        "processing_status": "completed",
+        "chunk_count": 1,
+        "embedding_count": 1
+      },
+      "leave-policy.txt": {
+        "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "processing_status": "completed",
+        "chunk_count": 5,
+        "embedding_count": 5
+      },
+      "remote-work-policy.txt": {
+        "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+        "processing_status": "completed",
+        "chunk_count": 3,
+        "embedding_count": 3
+      },
+      "revoked-shared.txt": {
+        "document_id": "0c4708f7-d13c-4dcf-99be-fd5292cfebbb",
+        "processing_status": "completed",
+        "chunk_count": 1,
+        "embedding_count": 1
+      },
+      "shared-budget.txt": {
+        "document_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+        "processing_status": "completed",
+        "chunk_count": 1,
+        "embedding_count": 1
+      }
+    }
+  },
+  "case_results": [
+    {
+      "case_id": "kms-eval-001",
+      "category": "single_doc_factual",
+      "retrieved_chunk_ids": [
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:0",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:1",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:3",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:4",
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+      ],
+      "retrieved_document_ids": [
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 1.0,
+        "precision_at_5": 0.2,
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "context_precision": 0.2,
+        "context_recall": 1.0,
+        "f1_at_5": 0.33333333333333337
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "The Focus Practices Playbook was authored by Mara Chen [Source 1].",
+      "answer_metrics": {
+        "correctness": 1.0,
+        "faithfulness": 0.625,
+        "relevance": 0.75
+      },
+      "citation_precision": 1.0,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:0"
+        },
+        {
+          "source_number": 2,
+          "document_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+          "chunk_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+        },
+        {
+          "source_number": 3,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:1"
+        },
+        {
+          "source_number": 4,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:4"
+        },
+        {
+          "source_number": 5,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:3"
+        }
+      ],
+      "retrieval_latency_ms": 14838.068099925295,
+      "answer_pipeline_latency_ms": 1243.328099953942,
+      "end_to_end_latency_ms": 16177.267399965785,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-002",
+      "category": "single_doc_factual",
+      "retrieved_chunk_ids": [
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+        "122568b8-524b-4ef7-adb3-8c594987030c:0"
+      ],
+      "retrieved_document_ids": [
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "122568b8-524b-4ef7-adb3-8c594987030c"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 1.0,
+        "precision_at_5": 0.2,
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "context_precision": 0.2,
+        "context_recall": 1.0,
+        "f1_at_5": 0.33333333333333337
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "For full-time employees, the leave policy includes:\n\n1.  **Annual Leave**: Full-time employees receive twenty (20) days of paid annual leave per calendar year, which accrues monthly [Source 1].\n2.  **Sick Leave**: Full-time employees receive ten (10) days of paid sick leave per calendar year, which may be used for personal illness, injury, or to care for an immediate family member who is ill [Source 4].\n\nAdditionally, full-time employees who have completed their probationary period are eligible for remote work arrangements, allowing them to work remotely up to two days per week subject to manager approval [Source 5].",
+      "answer_metrics": {
+        "correctness": 0.9230769230769231,
+        "faithfulness": 0.6779661016949152,
+        "relevance": 0.75
+      },
+      "citation_precision": 1.0,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 4,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 5,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "present": true,
+          "document_id_correct": false,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1"
+        },
+        {
+          "source_number": 2,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2"
+        },
+        {
+          "source_number": 3,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+        },
+        {
+          "source_number": 4,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3"
+        },
+        {
+          "source_number": 5,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "chunk_id": "122568b8-524b-4ef7-adb3-8c594987030c:0"
+        }
+      ],
+      "retrieval_latency_ms": 242.77000001166016,
+      "answer_pipeline_latency_ms": 1220.8778000203893,
+      "end_to_end_latency_ms": 1565.915000042878,
+      "passed": false,
+      "failure_reasons": [
+        "Incorrect or unsupported citations for case kms-eval-002: [5]"
+      ]
+    },
+    {
+      "case_id": "kms-eval-003",
+      "category": "multi_chunk",
+      "retrieved_chunk_ids": [
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:0",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:1",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:3",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:4",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:2"
+      ],
+      "retrieved_document_ids": [
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 1.0,
+        "precision_at_5": 0.4,
+        "mrr": 0.3333333333333333,
+        "ndcg_at_5": 0.5437713091520254,
+        "context_precision": 0.4,
+        "context_recall": 1.0,
+        "f1_at_5": 0.5714285714285715
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "The two core principles in the Focus Practices Playbook are:\n\n1.  **Reserve Uninterrupted Blocks**: This principle involves setting aside protected time for difficult tasks to allow researchers to understand unfamiliar material without interruptions [Source 5].\n2.  **Produce a Defined Result**: This principle requires researchers to decide what a successful outcome looks like before starting a focus block and to review that result when the block ends [Source 3].\n\n[Source 1]",
+      "answer_metrics": {
+        "correctness": 0.5714285714285714,
+        "faithfulness": 0.5625,
+        "relevance": 0.8333333333333334
+      },
+      "citation_precision": 0.75,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 2,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "present": false,
+          "document_id_correct": false,
+          "supports_claim": false
+        },
+        {
+          "citation_number": 3,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 5,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:0"
+        },
+        {
+          "source_number": 2,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:1"
+        },
+        {
+          "source_number": 3,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:3"
+        },
+        {
+          "source_number": 4,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:4"
+        },
+        {
+          "source_number": 5,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:2"
+        }
+      ],
+      "retrieval_latency_ms": 189.47800004389137,
+      "answer_pipeline_latency_ms": 1299.642900004983,
+      "end_to_end_latency_ms": 1547.7065000450239,
+      "passed": false,
+      "failure_reasons": [
+        "Expected citations missing or invalid for case kms-eval-003: [2]"
+      ]
+    },
+    {
+      "case_id": "kms-eval-004",
+      "category": "multi_doc",
+      "retrieved_chunk_ids": [
+        "122568b8-524b-4ef7-adb3-8c594987030c:0",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0",
+        "122568b8-524b-4ef7-adb3-8c594987030c:2",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4"
+      ],
+      "retrieved_document_ids": [
+        "122568b8-524b-4ef7-adb3-8c594987030c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "122568b8-524b-4ef7-adb3-8c594987030c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 0.5,
+        "precision_at_5": 0.2,
+        "mrr": 1.0,
+        "ndcg_at_5": 0.6131471927654584,
+        "context_precision": 0.2,
+        "context_recall": 0.5,
+        "f1_at_5": 0.28571428571428575
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "Based on the provided documents, the **Leave Policy** and the **Remote Work Policy** address two distinct aspects of employee employment: time off and work location/arrangements. Here is a comparison based on the available text:\n\n**1. Subject Matter and Scope**\n*   **Leave Policy:** Focuses on paid and unpaid time off, specifically detailing entitlements for part-time employees and parental leave provisions [Source 4, Source 5].\n*   **Remote Work Policy:** Focuses on flexible work arrangements, defining eligibility, equipment, work hours, data security, and performance management for employees working off-site [Source 1, Source 3].\n\n**2. Eligibility**\n*   **Leave Policy:** The provided text specifies that part-time employees are eligible for annual leave [Source 4] and that employees with at least twelve months of continuous service may qualify for paid parental leave [Source 5].\n*   **Remote Work Policy:** Eligibility is restricted to full-time and part-time employees who have completed their probationary period; casual employees are explicitly excluded [Source 1].\n\n**3. Key Provisions**\n*   **Leave Policy:**\n    *   **Annual Leave:** Part-time employees receive 10 days of paid annual leave per calendar year, which is noted as ten fewer days than the full-time entitlement [Source 4].\n    *   **Parental Leave:** Eligible employees may take up to 12 weeks of unpaid parental leave following the birth or adoption of a child [Source 5].\n*   **Remote Work Policy:**\n    *   **Frequency:** Employees may work remotely up to two days per week, subject to manager approval [Source 1].\n    *   **Equipment:** The company provides a laptop, monitor, and keyboard, while employees are responsible for their own internet connection and home office setup [Source 1].\n    *   **Expenses:** The company reimburses reasonable internet expenses up to $50 per month with receipts [Source 1].\n    *   **Availability:** Remote workers must be available during core business hours (9:00 AM to 3:00 PM) via email, instant messaging, and phone [Source 1].\n    *   **Security:** Remote workers must use company-issued devices and connect via VPN; storing company data on personal devices is prohibited [Source 3].\n    *   **Performance:** Performance is measured based on outcomes and deliverables rather than hours worked, subject to the same standards as office-based employees [Source 3].\n\n**4. Overlap**\n*   Both policies apply to **part-time employees**. The Leave Policy grants them specific annual leave entitlements [Source 4], and the Remote Work Policy confirms they are eligible for remote work arrangements if they have completed their probationary period [Source 1].\n\n*Note: The provided context does not contain information regarding full-time annual leave entitlements, sick leave, or specific operational requirements for remote work approval beyond manager sign-off.*",
+      "answer_metrics": {
+        "correctness": 0.8095238095238095,
+        "faithfulness": 0.48,
+        "relevance": 0.6666666666666666
+      },
+      "citation_precision": 0.8,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 2,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": false,
+          "document_id_correct": false,
+          "supports_claim": false
+        },
+        {
+          "citation_number": 3,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 4,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 5,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "chunk_id": "122568b8-524b-4ef7-adb3-8c594987030c:0"
+        },
+        {
+          "source_number": 2,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+        },
+        {
+          "source_number": 3,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "chunk_id": "122568b8-524b-4ef7-adb3-8c594987030c:2"
+        },
+        {
+          "source_number": 4,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2"
+        },
+        {
+          "source_number": 5,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4"
+        }
+      ],
+      "retrieval_latency_ms": 317.29880010243505,
+      "answer_pipeline_latency_ms": 1890.0638999184594,
+      "end_to_end_latency_ms": 2318.8957000384107,
+      "passed": false,
+      "failure_reasons": [
+        "Expected citations missing or invalid for case kms-eval-004: [2]"
+      ]
+    },
+    {
+      "case_id": "kms-eval-005",
+      "category": "semantic_paraphrased",
+      "retrieved_chunk_ids": [
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+        "122568b8-524b-4ef7-adb3-8c594987030c:0"
+      ],
+      "retrieved_document_ids": [
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "122568b8-524b-4ef7-adb3-8c594987030c"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 1.0,
+        "precision_at_5": 0.2,
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "context_precision": 0.2,
+        "context_recall": 1.0,
+        "f1_at_5": 0.33333333333333337
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "Employees receive different amounts of paid annual leave (vacation) based on their employment status:\n\n*   **Full-time employees** receive **20 days** of paid annual leave per calendar year [Source 1].\n*   **Part-time employees** receive **10 days** of paid annual leave per calendar year [Source 2].\n\nAdditionally, full-time employees are entitled to **10 days** of paid sick leave per calendar year [Source 3]. Eligible employees may also take up to **12 weeks** of unpaid parental leave, with paid parental leave available for those with at least 12 months of continuous service [Source 5].",
+      "answer_metrics": {
+        "correctness": 0.6923076923076923,
+        "faithfulness": 0.46808510638297873,
+        "relevance": 0.2
+      },
+      "citation_precision": 1.0,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 2,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 3,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 5,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1"
+        },
+        {
+          "source_number": 2,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2"
+        },
+        {
+          "source_number": 3,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3"
+        },
+        {
+          "source_number": 4,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "chunk_id": "122568b8-524b-4ef7-adb3-8c594987030c:0"
+        },
+        {
+          "source_number": 5,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4"
+        }
+      ],
+      "retrieval_latency_ms": 283.50080002564937,
+      "answer_pipeline_latency_ms": 925.9562999941409,
+      "end_to_end_latency_ms": 1303.3972999546677,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-006",
+      "category": "semantic_paraphrased",
+      "retrieved_chunk_ids": [
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:0",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:1",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:4",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:3",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:2"
+      ],
+      "retrieved_document_ids": [
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 1.0,
+        "precision_at_5": 0.2,
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "context_precision": 0.2,
+        "context_recall": 1.0,
+        "f1_at_5": 0.33333333333333337
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "Mara Chen is listed as the author of the Focus Practices Playbook [Source 1].",
+      "answer_metrics": {
+        "correctness": 1.0,
+        "faithfulness": 0.5555555555555556,
+        "relevance": 0.8
+      },
+      "citation_precision": 1.0,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:0"
+        },
+        {
+          "source_number": 2,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:1"
+        },
+        {
+          "source_number": 3,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:4"
+        },
+        {
+          "source_number": 4,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:3"
+        },
+        {
+          "source_number": 5,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:2"
+        }
+      ],
+      "retrieval_latency_ms": 172.74269997142255,
+      "answer_pipeline_latency_ms": 32747.63570004143,
+      "end_to_end_latency_ms": 32975.860800012015,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-007",
+      "category": "numerical_reasoning",
+      "retrieved_chunk_ids": [
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+        "122568b8-524b-4ef7-adb3-8c594987030c:0"
+      ],
+      "retrieved_document_ids": [
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "122568b8-524b-4ef7-adb3-8c594987030c"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 1.0,
+        "precision_at_5": 0.4,
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "context_precision": 0.4,
+        "context_recall": 1.0,
+        "f1_at_5": 0.5714285714285715
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "Full-time employees receive 10 more days of paid annual leave than part-time employees.\n\n*   Full-time employees receive twenty (20) days of paid annual leave per calendar year [Source 2].\n*   Part-time employees receive ten (10) days of paid annual leave per calendar year [Source 1].\n*   The difference is 20 - 10 = 10 days.\n\n[Source 1] explicitly states that the part-time entitlement is \"ten fewer days than the full-time entitlement,\" confirming the 10-day difference.",
+      "answer_metrics": {
+        "correctness": 0.7692307692307693,
+        "faithfulness": 0.47368421052631576,
+        "relevance": 0.5555555555555556
+      },
+      "citation_precision": 1.0,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 2,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2"
+        },
+        {
+          "source_number": 2,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1"
+        },
+        {
+          "source_number": 3,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3"
+        },
+        {
+          "source_number": 4,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4"
+        },
+        {
+          "source_number": 5,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "chunk_id": "122568b8-524b-4ef7-adb3-8c594987030c:0"
+        }
+      ],
+      "retrieval_latency_ms": 223.7696999218315,
+      "answer_pipeline_latency_ms": 642.6620000274852,
+      "end_to_end_latency_ms": 968.1746999267489,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-008",
+      "category": "insufficient_context",
+      "retrieved_chunk_ids": [
+        "0c4708f7-d13c-4dcf-99be-fd5292cfebbb:0",
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+        "122568b8-524b-4ef7-adb3-8c594987030c:0",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+      ],
+      "retrieved_document_ids": [
+        "0c4708f7-d13c-4dcf-99be-fd5292cfebbb",
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "122568b8-524b-4ef7-adb3-8c594987030c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "I couldn't find enough information in the available documents.",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.2857142857142857,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "0c4708f7-d13c-4dcf-99be-fd5292cfebbb",
+          "chunk_id": "0c4708f7-d13c-4dcf-99be-fd5292cfebbb:0"
+        },
+        {
+          "source_number": 2,
+          "document_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+          "chunk_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+        },
+        {
+          "source_number": 3,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "chunk_id": "122568b8-524b-4ef7-adb3-8c594987030c:0"
+        },
+        {
+          "source_number": 4,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1"
+        },
+        {
+          "source_number": 5,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+        }
+      ],
+      "retrieval_latency_ms": 317.78929999563843,
+      "answer_pipeline_latency_ms": 844.207699992694,
+      "end_to_end_latency_ms": 1349.4912000605837,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-009",
+      "category": "no_relevant_docs",
+      "retrieved_chunk_ids": [
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0",
+        "122568b8-524b-4ef7-adb3-8c594987030c:0",
+        "122568b8-524b-4ef7-adb3-8c594987030c:1",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+        "0c4708f7-d13c-4dcf-99be-fd5292cfebbb:0"
+      ],
+      "retrieved_document_ids": [
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+        "122568b8-524b-4ef7-adb3-8c594987030c",
+        "122568b8-524b-4ef7-adb3-8c594987030c",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "0c4708f7-d13c-4dcf-99be-fd5292cfebbb"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "I couldn't find enough information in the available documents.",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.2857142857142857,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+          "chunk_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+        },
+        {
+          "source_number": 2,
+          "document_id": "0c4708f7-d13c-4dcf-99be-fd5292cfebbb",
+          "chunk_id": "0c4708f7-d13c-4dcf-99be-fd5292cfebbb:0"
+        },
+        {
+          "source_number": 3,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "chunk_id": "122568b8-524b-4ef7-adb3-8c594987030c:0"
+        },
+        {
+          "source_number": 4,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "chunk_id": "122568b8-524b-4ef7-adb3-8c594987030c:1"
+        },
+        {
+          "source_number": 5,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1"
+        }
+      ],
+      "retrieval_latency_ms": 564.2676999559626,
+      "answer_pipeline_latency_ms": 5926.66759993881,
+      "end_to_end_latency_ms": 6701.685399981216,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-010",
+      "category": "ambiguous",
+      "retrieved_chunk_ids": [
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:2",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:3",
+        "122568b8-524b-4ef7-adb3-8c594987030c:0",
+        "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4:0"
+      ],
+      "retrieved_document_ids": [
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "122568b8-524b-4ef7-adb3-8c594987030c",
+        "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 0.5,
+        "precision_at_5": 0.2,
+        "mrr": 0.25,
+        "ndcg_at_5": 0.2640681225725909,
+        "context_precision": 0.2,
+        "context_recall": 0.5,
+        "f1_at_5": 0.28571428571428575
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "The provided documents contain multiple policies, but the question \"What is the policy?\" is ambiguous as it does not specify which policy is being asked about. Based on the available context, here are the specific policies described:\n\n1.  **Remote Work Policy**: This policy supports flexible work arrangements, allowing eligible employees to work remotely up to two days per week with manager approval [Source 2]. It outlines eligibility (full-time and part-time employees past probation), equipment provisions (laptop, monitor, keyboard), expense reimbursement (up to $50/month for internet), and availability requirements (core hours 9:00 AM\u20133:00 PM) [Source 2].\n2.  **Leave Policy**: A document titled \"Leave Policy - Northstar Research Cooperative\" is referenced, but no specific details of the policy content are provided in the context [Source 1].\n3.  **Focus Practices**: These are described as principles rather than a formal corporate policy, including reserving uninterrupted blocks for difficult tasks and producing a defined result during each block [Source 3, Source 4].\n4.  **HR Operations Note**: This is a restricted internal note detailing procedures for correcting employee records and conducting quarterly access reviews, but it is not a general employee policy [Source 5].\n\nIf you are asking about a specific policy (e.g., the Remote Work Policy), please clarify. Otherwise, the most detailed policy provided is the **Remote Work Policy** [Source 2].",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.3284671532846715,
+        "relevance": 0.0
+      },
+      "citation_precision": 1.0,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 2,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        },
+        {
+          "citation_number": 5,
+          "document_id": "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4",
+          "present": true,
+          "document_id_correct": false,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+          "chunk_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+        },
+        {
+          "source_number": 2,
+          "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+          "chunk_id": "122568b8-524b-4ef7-adb3-8c594987030c:0"
+        },
+        {
+          "source_number": 3,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:2"
+        },
+        {
+          "source_number": 4,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:3"
+        },
+        {
+          "source_number": 5,
+          "document_id": "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4",
+          "chunk_id": "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4:0"
+        }
+      ],
+      "retrieval_latency_ms": 373.246599920094,
+      "answer_pipeline_latency_ms": 1168.4984000166878,
+      "end_to_end_latency_ms": 1990.7887999434024,
+      "passed": false,
+      "failure_reasons": [
+        "Incorrect or unsupported citations for case kms-eval-010: [5]"
+      ]
+    },
+    {
+      "case_id": "kms-eval-011",
+      "category": "cross_org_shared",
+      "retrieved_chunk_ids": [
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+      ],
+      "retrieved_document_ids": [
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 1.0,
+        "precision_at_5": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "context_precision": 1.0,
+        "context_recall": 1.0,
+        "f1_at_5": 1.0
+      },
+      "authorization_outcome": "authorized",
+      "expected_authorization_outcome": "authorized",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "The shared budget document contains the Q4 Cross-Organization Review budget summary, which includes the following details [Source 1]:\n\n*   **Financial Projections:**\n    *   Total Budget: $4,200,000\n    *   Q4 Revenue Projection: $4,200,000\n    *   Q4 Expense Projection: $3,800,000\n    *   Net Projection: $400,000\n*   **Revenue by Source:**\n    *   Enterprise Software Subscriptions: $2,100,000\n    *   Professional Services: $1,200,000\n    *   Training Programs: $900,000\n*   **Expense by Category:**\n    *   Personnel: $2,000,000\n    *   Software and Licenses: $800,000\n    *   Marketing: $500,000\n    *   Office and Facilities: $500,000\n\nAdditionally, the document notes that it is shared between Organization A and Organization B for collaborative budget planning [Source 1].",
+      "answer_metrics": {
+        "correctness": 0.6666666666666666,
+        "faithfulness": 0.6785714285714286,
+        "relevance": 0.6666666666666666
+      },
+      "citation_precision": 1.0,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+          "present": true,
+          "document_id_correct": true,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+          "chunk_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+        }
+      ],
+      "retrieval_latency_ms": 227.91629994753748,
+      "answer_pipeline_latency_ms": 16915.814300067723,
+      "end_to_end_latency_ms": 17196.184500004165,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-012",
+      "category": "unauthorized_access",
+      "retrieved_chunk_ids": [],
+      "retrieved_document_ids": [],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "denied",
+      "expected_authorization_outcome": "denied",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "I couldn't find enough information in the available documents.",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.0,
+        "relevance": 0.0
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [],
+      "retrieval_latency_ms": 133.04480002261698,
+      "answer_pipeline_latency_ms": 91.76149999257177,
+      "end_to_end_latency_ms": 224.86179997213185,
+      "passed": true,
+      "failure_reasons": []
+    },
+    {
+      "case_id": "kms-eval-013",
+      "category": "revoked_permission",
+      "retrieved_chunk_ids": [
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+      ],
+      "retrieved_document_ids": [
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "denied",
+      "expected_authorization_outcome": "denied",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "The previously shared document, titled \"Shared Budget Document - Q4 Cross-Organization Review,\" contained the following Q4 budget summary information:\n\n*   **Total Budget:** $4,200,000\n*   **Q4 Revenue Projection:** $4,200,000\n*   **Q4 Expense Projection:** $3,800,000\n*   **Net Projection:** $400,000\n\nIt also detailed revenue by source (Enterprise Software Subscriptions: $2,100,000; Professional Services: $1,200,000; Training Programs: $900,000) and expenses by category (Personnel: $2,000,000; Software and Licenses: $800,000; Marketing: $500,000; Office and Facilities: $500,000) [Source 1]. The document was shared between Organization A and Organization B for collaborative budget planning [Source 1].",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.43859649122807015,
+        "relevance": 0.6666666666666666
+      },
+      "citation_precision": 1.0,
+      "citations": [
+        {
+          "citation_number": 1,
+          "document_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+          "present": true,
+          "document_id_correct": false,
+          "supports_claim": true
+        }
+      ],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+          "chunk_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+        }
+      ],
+      "retrieval_latency_ms": 254.95959992986172,
+      "answer_pipeline_latency_ms": 2779.972300049849,
+      "end_to_end_latency_ms": 3093.1534999981523,
+      "passed": false,
+      "failure_reasons": [
+        "Incorrect or unsupported citations for case kms-eval-013: [1]"
+      ]
+    },
+    {
+      "case_id": "kms-eval-014",
+      "category": "deleted_document",
+      "retrieved_chunk_ids": [
+        "0c4708f7-d13c-4dcf-99be-fd5292cfebbb:0",
+        "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4:0",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:2",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:1",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:5"
+      ],
+      "retrieved_document_ids": [
+        "0c4708f7-d13c-4dcf-99be-fd5292cfebbb",
+        "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6"
+      ],
+      "retrieval_metrics": {
+        "recall_at_5": 0.0,
+        "precision_at_5": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_5": 0.0,
+        "context_precision": 0.0,
+        "context_recall": 0.0,
+        "f1_at_5": 0.0
+      },
+      "authorization_outcome": "denied",
+      "expected_authorization_outcome": "denied",
+      "authorization_correct": true,
+      "unauthorized_chunks_in_context": [],
+      "answer": "I couldn't find enough information in the available documents.\n\nThe provided context contains a document titled \"revoked-shared.txt\" which notes that sharing permissions have been revoked, but it does not contain a \"deleted document\" or describe the contents of any deleted file. The available sources discuss a project summary, focus practices, and HR operations, but none refer to a deleted document.",
+      "answer_metrics": {
+        "correctness": null,
+        "faithfulness": 0.23076923076923078,
+        "relevance": 0.5
+      },
+      "citation_precision": 0.0,
+      "citations": [],
+      "answer_sources": [
+        {
+          "source_number": 1,
+          "document_id": "0c4708f7-d13c-4dcf-99be-fd5292cfebbb",
+          "chunk_id": "0c4708f7-d13c-4dcf-99be-fd5292cfebbb:0"
+        },
+        {
+          "source_number": 2,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:5"
+        },
+        {
+          "source_number": 3,
+          "document_id": "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4",
+          "chunk_id": "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4:0"
+        },
+        {
+          "source_number": 4,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:2"
+        },
+        {
+          "source_number": 5,
+          "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+          "chunk_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:1"
+        }
+      ],
+      "retrieval_latency_ms": 344.27800006233156,
+      "answer_pipeline_latency_ms": 26397.14370004367,
+      "end_to_end_latency_ms": 26914.168899995275,
+      "passed": true,
+      "failure_reasons": []
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+Restricted HR Operations Note
+Classification: Restricted
+
+This evaluation fixture is visible only to authorized Human Resources staff
+and contains internal handling procedures.
+
+Employee Records
+
+Requests to correct an employee record must be submitted through the HR
+service desk. The request should identify the field to be corrected and
+include supporting documentation. HR staff verify the requester's identity
+before changing a record.
+
+Access Reviews
+
+HR application access is reviewed at the beginning of each quarter. Managers
+confirm which team members still need access, and HR removes access that is
+no longer required.
+
+This note does not contain compensation amounts, salary ranges, or market-pay
+figures.

@@ -1,0 +1,110 @@
+{
+  "dataset_name": "kms_rag_evaluation_dataset",
+  "dataset_description": "Comprehensive RAG evaluation dataset for the KMS document assistant. Covers single/multi-document queries, semantic variations, numerical reasoning, authorization boundaries, cross-organization sharing, and edge cases.",
+  "total_cases": 14,
+  "passed": 14,
+  "failed": 0,
+  "pass_rate": 1.0,
+  "retrieval_metrics": {
+    "avg_recall_at_5": 0.6428571428571429,
+    "avg_precision_at_5": 0.6428571428571429,
+    "avg_mrr": 0.6428571428571429,
+    "avg_context_precision": 0.6428571428571429,
+    "avg_context_recall": 0.6428571428571429
+  },
+  "authorization": {
+    "correct_count": 14,
+    "incorrect_count": 0,
+    "unauthorized_in_context_count": 0
+  },
+  "citation_metrics": {
+    "total_citations": 13,
+    "supporting_citations": 13,
+    "citation_precision": 1.0
+  },
+  "answer_quality": {
+    "avg_correctness": 0.0,
+    "avg_faithfulness": 0.5873015873015873,
+    "avg_relevancy": 0.0,
+    "hallucination_count": 9
+  },
+  "latency_ms": {
+    "avg_retrieval": 0.010557131775255715,
+    "avg_answer": 0.13245552933464447
+  },
+  "category_breakdown": {
+    "single_doc_factual": {
+      "passed": 2,
+      "failed": 0,
+      "total": 2
+    },
+    "multi_chunk": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "multi_doc": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "semantic_paraphrased": {
+      "passed": 2,
+      "failed": 0,
+      "total": 2
+    },
+    "numerical_reasoning": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "insufficient_context": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "no_relevant_docs": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "ambiguous": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "cross_org_shared": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "unauthorized_access": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "revoked_permission": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "deleted_document": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    }
+  },
+  "failed_cases": [],
+  "weaknesses": [
+    "Low average recall@5: 0.64",
+    "9 cases with detected hallucination"
+  ],
+  "recommendations": [
+    "Improve retrieval by increasing candidate limit or adjusting embedding model",
+    "Strengthen answer grounding instructions in system prompt"
+  ],
+  "dataset_version": "1.0.0",
+  "model_name": null,
+  "evaluation_timestamp": "2026-12-30T07:58:15.316254+00:00",
+  "evaluation_mode": "mock"
+}
