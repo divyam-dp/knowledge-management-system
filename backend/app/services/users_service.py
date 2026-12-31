@@ -94,7 +94,11 @@ async def signup_user(user_data: UserSignupRequest) -> dict:
         "user": response_user
     }
 
-async def register_user(user_data: UserRegistrationRequest) -> dict:
+async def register_user(
+    user_data: UserRegistrationRequest,
+    *,
+    organization_id: str,
+) -> dict:
     db = get_database()
 
     users_collection = db[USERS_COLLECTION]
@@ -103,21 +107,20 @@ async def register_user(user_data: UserRegistrationRequest) -> dict:
 
     organization_name = user_data.parent_organization_name.strip()
 
-    # Find the organization by name, ignoring letter case.
+    # Resolve the organization from the authenticated caller's organization ID.
+    # Never allow a request body to choose a different organization by name.
     organization = await organizations_collection.find_one(
         {
-            "name": {
-                "$regex": f"^{__import__('re').escape(organization_name)}$",
-                "$options": "i",
-            },
+            "_id": organization_id,
             "status": OrgStatus.ACTIVE.value,
         }
     )
 
     if organization is None:
-        raise ValueError(
-            "Organization not found or inactive. Please check the organization name."
-        )
+        raise ValueError("Organization not found or inactive.")
+
+    if organization.get("name", "").strip().casefold() != organization_name.casefold():
+        raise ValueError("Organization name does not match the authenticated organization.")
 
     organization_id = organization["_id"]
 

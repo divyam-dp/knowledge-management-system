@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.dependencies import get_current_user
 from app.core.permissions import (
+    get_document_access_levels,
     ensure_can_manage_folder,
     ensure_can_permanently_delete,
     ensure_can_write,
@@ -221,10 +222,25 @@ async def get_folder_contents_endpoint(
         folder_id,
         organization_id=organization_id,
     )
+    documents = contents.get("documents", [])
+    access_levels = await get_document_access_levels(
+        current_user=current_user,
+        documents=documents,
+    )
+    visible_documents = [
+        document
+        for document in documents
+        if access_levels.get(
+            str(document.get("id") or document.get("_id"))
+        )
+        in {"owner", "admin", "member", "viewer"}
+    ]
 
     return {
         "folder": folder,
         **contents,
+        "documents": visible_documents,
+        "total_documents": len(visible_documents),
     }
     
 

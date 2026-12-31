@@ -60,6 +60,7 @@ async def create_organization_join_request(
 @router.get(
     "/{organization_id}/join-requests/",
     dependencies=[
+        Depends(require_roles(OrgRole.OWNER, OrgRole.ADMIN)),
         Depends(require_current_organization),
     ],
 )

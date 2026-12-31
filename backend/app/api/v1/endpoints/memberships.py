@@ -10,11 +10,8 @@ from app.schemas.organizations import OrgRole, MembershipStatus
 from app.repositories.organizations_member_repository import (
     deactivate_membership,
     get_memberships_by_organization,
-    get_active_membership_by_user,
     update_membership_role,
 )
-
-from app.services.organizations_service import transfer_employee
 
 
 router = APIRouter(
@@ -91,32 +88,14 @@ async def transfer_member(
         require_roles(OrgRole.OWNER, OrgRole.ADMIN)
     ),
 ):
-    try:
-        current_membership = await get_active_membership_by_user(
-            user_id
-        )
-
-        if (
-            not current_membership
-            or current_membership.get("organization_id") != organization_id
-        ):
-            raise HTTPException(
-                status_code=404,
-                detail="Active membership not found in this organization.",
-            )
-
-        return await transfer_employee(
-            user_id=user_id,
-            new_organization_id=request.new_organization_id,
-            new_role=request.new_role,
-            employee_id=request.employee_id,
-        )
-
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc),
-        ) from exc
+    raise HTTPException(
+        status_code=403,
+        detail=(
+            "Cross-organization transfers require destination-organization "
+            "approval. Revoke the current membership, then request access "
+            "to the destination organization."
+        ),
+    )
 
 
 @router.delete("/{user_id}")

@@ -109,11 +109,22 @@ async def get_user(
     return serialize_user(user)
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
-async def create_new_user(request: UserRegistrationRequest):
-    """Register a user in an existing active organization."""
+async def create_new_user(
+    request: UserRegistrationRequest,
+    current_user: dict = Depends(
+        require_roles(
+            OrgRole.OWNER,
+            OrgRole.ADMIN,
+        )
+    ),
+):
+    """Register a user in the authenticated owner's/admin's organization."""
 
     try:
-        return await register_user(request)
+        return await register_user(
+            request,
+            organization_id=current_user["organization_id"],
+        )
 
     except ValueError as exc:
         raise HTTPException(

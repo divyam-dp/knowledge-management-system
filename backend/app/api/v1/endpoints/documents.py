@@ -564,7 +564,12 @@ async def cancel_document_processing(
     status_code=status.HTTP_200_OK,
 )
 async def cancel_processing_queue(
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(
+        require_roles(
+            OrgRole.OWNER,
+            OrgRole.ADMIN,
+        )
+    ),
 ):
     """Cancel all cancellable processing jobs for the current organization's queue.
 
@@ -1010,6 +1015,18 @@ async def restore_document_from_bin_by_name(
             ),
         )
 
+    if result["status"] == "expired":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Document retention period has expired.",
+        )
+
+    if result["status"] != "restored":
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unexpected document restoration result.",
+        )
+
     restored_document = result["document"]
 
     return {
@@ -1056,15 +1073,15 @@ async def permanently_delete_document_from_bin(
     resolved_document_id = document["id"]
 
     # Cancel any in-flight processing before permanent deletion.
-    doc_id = resolved_document_id
-    job = await get_job_for_document(doc_id, organization_id=organization_id)
+    job = await get_job_for_document(
+        resolved_document_id,
+        organization_id=organization_id,
+    )
     if job:
         await cancel_processing_job(job["id"], organization_id=organization_id)
 
     result = await permanently_delete_document_repository(
-
         resolved_document_id,
-        doc_id,
         organization_id=organization_id,
     )
 

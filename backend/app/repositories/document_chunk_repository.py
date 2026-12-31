@@ -184,6 +184,7 @@ async def replace_document_chunks(
                     "updated_at": ownership_time,
                 },
             },
+            session=session,
         )
 
         if ownership.matched_count != 1:
