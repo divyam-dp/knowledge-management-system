@@ -1,0 +1,36 @@
+Q4 Budget Report 2026
+
+Executive Summary
+
+The Q4 2026 budget allocates $2.5 million across all departments, representing a 5% increase from Q3. The largest allocations are to Product Development ($800,000), Sales and Marketing ($600,000), and Operations ($500,000).
+
+Department Allocations:
+
+Product Development: $800,000 (32%)
+- Software engineering: $400,000
+- Product design: $200,000
+- Quality assurance: $200,000
+
+Sales and Marketing: $600,000 (24%)
+- Digital advertising: $300,000
+- Events and conferences: $150,000
+- Sales commissions: $150,000
+
+Operations: $500,000 (20%)
+- Office expenses: $150,000
+- IT infrastructure: $200,000
+- Facilities management: $150,000
+
+Human Resources: $100,000 (4%)
+- Recruitment: $50,000
+- Training and development: $30,000
+- Employee benefits administration: $20,000
+
+Finance and Legal: $100,000 (4%)
+- Legal services: $50,000
+- Accounting software: $30,000
+- Audit fees: $20,000
+
+Revenue Projections
+
+Q4 revenue is projected at $4.2 million, representing a 12% increase from Q3. Primary revenue drivers include enterprise software subscriptions ($2.1 million), professional services ($1.2 million), and training programs ($900,000).

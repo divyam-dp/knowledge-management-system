@@ -1,0 +1,19 @@
+Shared Project Document - Previously Shared
+
+This document was previously shared between organizations but the sharing permission has been revoked.
+
+Project Alpha - Phase 1 Summary
+
+Objectives:
+- Migrate legacy systems to cloud infrastructure
+- Implement new authentication system
+- Reduce system latency by 40%
+
+Timeline:
+- Phase 1: Q1 2026 (Completed)
+- Phase 2: Q2 2026 (In Progress)
+- Phase 3: Q3 2026 (Planned)
+
+Budget: $500,000
+
+This document was previously shared with Organization B but access has been revoked.

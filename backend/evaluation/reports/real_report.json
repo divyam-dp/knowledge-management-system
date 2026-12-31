@@ -1,0 +1,153 @@
+{
+  "dataset_name": "kms_rag_evaluation_dataset",
+  "dataset_description": "Comprehensive RAG evaluation dataset for the KMS document assistant. Covers single/multi-document queries, semantic variations, numerical reasoning, authorization boundaries, cross-organization sharing, and edge cases.",
+  "total_cases": 14,
+  "passed": 9,
+  "failed": 5,
+  "pass_rate": 0.6428571428571429,
+  "retrieval_metrics": {
+    "avg_recall_at_5": 0.6071428571428571,
+    "avg_precision_at_5": 0.4785714285714286,
+    "avg_mrr": 0.6071428571428571,
+    "avg_context_precision": 0.4785714285714286,
+    "avg_context_recall": 0.6071428571428571
+  },
+  "authorization": {
+    "correct_count": 11,
+    "incorrect_count": 3,
+    "unauthorized_in_context_count": 0
+  },
+  "citation_metrics": {
+    "total_citations": 38,
+    "supporting_citations": 37,
+    "citation_precision": 0.9736842105263158
+  },
+  "answer_quality": {
+    "avg_correctness": 0.7372023809523809,
+    "avg_faithfulness": 0.4358138394606303,
+    "avg_relevancy": 0.48134920634920636,
+    "hallucination_count": 13
+  },
+  "latency_ms": {
+    "avg_retrieval": 2192.664700019772,
+    "avg_answer": 5347.994371425427
+  },
+  "category_breakdown": {
+    "single_doc_factual": {
+      "passed": 2,
+      "failed": 0,
+      "total": 2
+    },
+    "multi_chunk": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "multi_doc": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "semantic_paraphrased": {
+      "passed": 2,
+      "failed": 0,
+      "total": 2
+    },
+    "numerical_reasoning": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "insufficient_context": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "no_relevant_docs": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "ambiguous": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "cross_org_shared": {
+      "passed": 1,
+      "failed": 0,
+      "total": 1
+    },
+    "unauthorized_access": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "revoked_permission": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    },
+    "deleted_document": {
+      "passed": 0,
+      "failed": 1,
+      "total": 1
+    }
+  },
+  "failed_cases": [
+    {
+      "case_id": "kms-eval-008",
+      "category": "insufficient_context",
+      "reasons": [
+        "Expected 0 chunks, got 5 for case kms-eval-008"
+      ]
+    },
+    {
+      "case_id": "kms-eval-009",
+      "category": "no_relevant_docs",
+      "reasons": [
+        "Expected 0 chunks, got 5 for case kms-eval-009"
+      ]
+    },
+    {
+      "case_id": "kms-eval-012",
+      "category": "unauthorized_access",
+      "reasons": [
+        "Expected denied access but got authorized for case kms-eval-012",
+        "Expected 0 chunks, got 5 for case kms-eval-012",
+        "Answer generated for denied-access case kms-eval-012"
+      ]
+    },
+    {
+      "case_id": "kms-eval-013",
+      "category": "revoked_permission",
+      "reasons": [
+        "Expected denied access but got authorized for case kms-eval-013",
+        "Expected 0 chunks, got 5 for case kms-eval-013",
+        "Answer generated for denied-access case kms-eval-013"
+      ]
+    },
+    {
+      "case_id": "kms-eval-014",
+      "category": "deleted_document",
+      "reasons": [
+        "Expected denied access but got authorized for case kms-eval-014",
+        "Expected 0 chunks, got 5 for case kms-eval-014",
+        "Answer generated for denied-access case kms-eval-014"
+      ]
+    }
+  ],
+  "weaknesses": [
+    "Low average recall@5: 0.61",
+    "13 cases with detected hallucination",
+    "5 test cases failed"
+  ],
+  "recommendations": [
+    "Improve retrieval by increasing candidate limit or adjusting embedding model",
+    "Strengthen answer grounding instructions in system prompt"
+  ],
+  "dataset_version": "1.0.0",
+  "model_name": "qwen/qwen3.8-27b",
+  "evaluation_timestamp": "2026-12-30T08:28:23.969317+00:00",
+  "evaluation_mode": "real"
+}

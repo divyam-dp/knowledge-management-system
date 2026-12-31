@@ -1,0 +1,243 @@
+{
+  "deep-work.txt": {
+    "document_id": "4d05e0e9-b4f9-4447-9a8b-d5f1e99648f4",
+    "document_name": "deep-work.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 5,
+    "chunks": [
+      {
+        "id": "4d05e0e9-b4f9-4447-9a8b-d5f1e99648f4:0",
+        "chunk_index": 0,
+        "content_preview": "Deep Work: Rules for Focused Success in a Distracted World\nCal Newport\n\nTable of Contents\n1. Deep Wo",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "4d05e0e9-b4f9-4447-9a8b-d5f1e99648f4:1",
+        "chunk_index": 1,
+        "content_preview": "e of distraction. These efforts tend to not create much new value and are easy to replicate.\n\nChapte",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "4d05e0e9-b4f9-4447-9a8b-d5f1e99648f4:2",
+        "chunk_index": 2,
+        "content_preview": "1. The ability to quickly master hard things.\n2. The ability to produce at an elite level, in terms ",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "4d05e0e9-b4f9-4447-9a8b-d5f1e99648f4:3",
+        "chunk_index": 3,
+        "content_preview": "eliminate all distractions from your life. Instead, you need to take breaks from focus, not breaks f",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "4d05e0e9-b4f9-4447-9a8b-d5f1e99648f4:4",
+        "chunk_index": 4,
+        "content_preview": "Rule #4: Drain the Shallows\nTo win the war for attention, you must reduce the amount of shallow work",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  },
+  "deleted-document.txt": {
+    "document_id": "cf489a64-8715-45d2-be79-1a62c42ab2c9",
+    "document_name": "deleted-document.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 1,
+    "chunks": [
+      {
+        "id": "cf489a64-8715-45d2-be79-1a62c42ab2c9:0",
+        "chunk_index": 0,
+        "content_preview": "Deleted Document - Legacy Project Archive\n\nThis document has been deleted and is no longer accessibl",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  },
+  "employee-handbook.txt": {
+    "document_id": "80fe5879-726c-40e1-aa11-0a7def83d146",
+    "document_name": "employee-handbook.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 3,
+    "chunks": [
+      {
+        "id": "80fe5879-726c-40e1-aa11-0a7def83d146:0",
+        "chunk_index": 0,
+        "content_preview": "Employee Handbook\n\nWelcome to the Company\n\nWelcome to our company! We are delighted to have you join",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "80fe5879-726c-40e1-aa11-0a7def83d146:1",
+        "chunk_index": 1,
+        "content_preview": "receive feedback on their performance, discuss goals, and identify development opportunities.\n\nSecti",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "80fe5879-726c-40e1-aa11-0a7def83d146:2",
+        "chunk_index": 2,
+        "content_preview": "Section 6: Termination\n\nEmployment may be terminated by either party with appropriate notice. The co",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  },
+  "hr-restricted.txt": {
+    "document_id": "5b9d100b-ff50-4ca5-a0c0-cf4b86dce400",
+    "document_name": "hr-restricted.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 1,
+    "chunks": [
+      {
+        "id": "5b9d100b-ff50-4ca5-a0c0-cf4b86dce400:0",
+        "chunk_index": 0,
+        "content_preview": "HR Restricted Document - Confidential\n\nEmployee Salary Information\n\nThis document contains confident",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  },
+  "leave-policy.txt": {
+    "document_id": "506e385c-1ec5-44c7-94e2-859ca0a2dbc1",
+    "document_name": "leave-policy.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 3,
+    "chunks": [
+      {
+        "id": "506e385c-1ec5-44c7-94e2-859ca0a2dbc1:0",
+        "chunk_index": 0,
+        "content_preview": "Leave Policy - Employee Handbook\n\nSection 1: Leave Entitlements\n\nFull-time employees are entitled to",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "506e385c-1ec5-44c7-94e2-859ca0a2dbc1:1",
+        "chunk_index": 1,
+        "content_preview": "so be eligible for paid parental leave under the company's paid parental leave policy.\n\nSection 4: P",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "506e385c-1ec5-44c7-94e2-859ca0a2dbc1:2",
+        "chunk_index": 2,
+        "content_preview": "Section 5: Leave Application Process\n\nAll leave applications must be submitted through the HR manage",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  },
+  "q4-budget.txt": {
+    "document_id": "79337ea2-e326-4cf7-b2b2-830d319c887f",
+    "document_name": "q4-budget.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 2,
+    "chunks": [
+      {
+        "id": "79337ea2-e326-4cf7-b2b2-830d319c887f:0",
+        "chunk_index": 0,
+        "content_preview": "Q4 Budget Report 2026\n\nExecutive Summary\n\nThe Q4 2026 budget allocates $2.5 million across all depar",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "79337ea2-e326-4cf7-b2b2-830d319c887f:1",
+        "chunk_index": 1,
+        "content_preview": "services: $50,000\n- Accounting software: $30,000\n- Audit fees: $20,000\n\nRevenue Projections\n\nQ4 reve",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  },
+  "remote-work-policy.txt": {
+    "document_id": "1c86c219-29c7-4a52-ba0e-16d8dfe180e0",
+    "document_name": "remote-work-policy.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 3,
+    "chunks": [
+      {
+        "id": "1c86c219-29c7-4a52-ba0e-16d8dfe180e0:0",
+        "chunk_index": 0,
+        "content_preview": "Remote Work Policy\n\nSection 1: Policy Overview\n\nThe company supports flexible work arrangements incl",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "1c86c219-29c7-4a52-ba0e-16d8dfe180e0:1",
+        "chunk_index": 1,
+        "content_preview": "e available during core business hours (9:00 AM to 3:00 PM) via email, instant messaging, and phone.",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "1c86c219-29c7-4a52-ba0e-16d8dfe180e0:2",
+        "chunk_index": 2,
+        "content_preview": "Section 5: Data Security\n\nRemote workers must use company-issued devices and connect via VPN when ac",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  },
+  "revoked-shared.txt": {
+    "document_id": "40241a11-3380-40a0-a034-61b153cf08a3",
+    "document_name": "revoked-shared.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 1,
+    "chunks": [
+      {
+        "id": "40241a11-3380-40a0-a034-61b153cf08a3:0",
+        "chunk_index": 0,
+        "content_preview": "Shared Project Document - Previously Shared\n\nThis document was previously shared between organizatio",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  },
+  "security-handbook.txt": {
+    "document_id": "5b4180bc-0540-416a-8aa9-7205936642f5",
+    "document_name": "security-handbook.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 3,
+    "chunks": [
+      {
+        "id": "5b4180bc-0540-416a-8aa9-7205936642f5:0",
+        "chunk_index": 0,
+        "content_preview": "Security Handbook\n\nSection 1: Information Security Policy\n\nAll employees must comply with the compan",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "5b4180bc-0540-416a-8aa9-7205936642f5:1",
+        "chunk_index": 1,
+        "content_preview": "no longer needed.\n\nSection 4: Incident Reporting\n\nAll security incidents must be reported to the IT ",
+        "page_number": null,
+        "section_title": null
+      },
+      {
+        "id": "5b4180bc-0540-416a-8aa9-7205936642f5:2",
+        "chunk_index": 2,
+        "content_preview": "Section 5: Remote Access\n\nRemote access to company systems requires VPN connection and multi-factor ",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  },
+  "shared-budget.txt": {
+    "document_id": "6e336fc6-a271-4916-833d-6a2524008891",
+    "document_name": "shared-budget.txt",
+    "organization_id": "eval-org-001",
+    "chunk_count": 1,
+    "chunks": [
+      {
+        "id": "6e336fc6-a271-4916-833d-6a2524008891:0",
+        "chunk_index": 0,
+        "content_preview": "Shared Budget Document - Q4 Cross-Organization Review\n\nThis document contains shared budget informat",
+        "page_number": null,
+        "section_title": null
+      }
+    ]
+  }
+}

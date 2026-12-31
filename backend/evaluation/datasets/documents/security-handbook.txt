@@ -1,0 +1,33 @@
+Security Handbook
+
+Section 1: Information Security Policy
+
+All employees must comply with the company's information security policy. This includes using strong passwords, enabling multi-factor authentication, and never sharing credentials with unauthorized persons.
+
+Section 2: Data Classification
+
+Data is classified into four levels:
+- Public: Information that can be shared externally without restriction
+- Internal: Information intended for internal use only
+- Confidential: Sensitive information that could cause harm if disclosed
+- Restricted: Highly sensitive information requiring strict access controls
+
+Section 3: Access Controls
+
+Access to systems and data is granted based on job role and business need. Employees must request access through the IT help desk and obtain manager approval. Access is reviewed quarterly and revoked when no longer needed.
+
+Section 4: Incident Reporting
+
+All security incidents must be reported to the IT security team within 24 hours. This includes lost devices, suspected phishing attempts, unauthorized access, and data breaches.
+
+Section 5: Remote Access
+
+Remote access to company systems requires VPN connection and multi-factor authentication. Employees must not share VPN credentials or access credentials with anyone.
+
+Section 6: Device Security
+
+All company-issued devices must have encryption enabled, screen lock activated after 5 minutes of inactivity, and remote wipe capability. Employees must report lost or stolen devices immediately.
+
+Section 7: Password Requirements
+
+Passwords must be at least 12 characters, include uppercase and lowercase letters, numbers, and special characters. Passwords must be changed every 90 days and cannot be reused for 12 months.

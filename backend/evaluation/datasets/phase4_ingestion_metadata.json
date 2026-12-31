@@ -1,0 +1,331 @@
+{
+  "metadata_version": 1,
+  "organization_id": "480a5d96-c733-4c15-97c5-b8f71ffa38ba",
+  "organization_name": "KMS RAG Evaluation Organization",
+  "recipient_organization_id": "8f542a42-e1f8-489a-af5a-21d79b3b6c9f",
+  "recipient_organization_name": "KMS RAG Evaluation Recipient Organization",
+  "identities": {
+    "owner": {
+      "user_id": "ec78dba7-785f-42df-9c2a-7c224ea10ebf",
+      "email": "eval-phase4-owner@eval.test",
+      "role": "owner"
+    },
+    "admin": {
+      "user_id": "43238ca3-7e36-42b8-bce8-ac5cc5e18f8c",
+      "email": "eval-phase4-admin@eval.test",
+      "role": "admin"
+    },
+    "member": {
+      "user_id": "d80deddf-1b60-4459-a441-56c129cfb39a",
+      "email": "eval-phase4-member@eval.test",
+      "role": "member"
+    },
+    "viewer": {
+      "user_id": "cd0fb8ac-7ef3-4407-b729-141d59ca818d",
+      "email": "eval-phase4-viewer@eval.test",
+      "role": "viewer"
+    },
+    "unauthorized": {
+      "user_id": "7b0b5974-f2a2-4539-8ac2-f4b33d16265d",
+      "email": "eval-phase4-unauthorized@eval.test",
+      "role": "member"
+    },
+    "cross_org_shared": {
+      "user_id": "94ec8fe3-68ec-4e21-ba7b-7aee9b0a9b73",
+      "email": "eval-phase4-cross-org-member@eval.test",
+      "role": "member"
+    }
+  },
+  "documents": {
+    "deleted-document.txt": {
+      "document_id": "fc6fc9d5-cf69-4f56-90e0-6818c2230664",
+      "document_name": "deleted-document.txt",
+      "organization_id": "480a5d96-c733-4c15-97c5-b8f71ffa38ba",
+      "source_sha256": "fd88daa87a66a1dfddebd14a96e5ee5e551aafaf3625eb6c20b143f627b5e538",
+      "processing_status": "cancelled",
+      "processing_job_id": "a3c37a99-62c5-4230-8acc-3b50b08a5507",
+      "processing_job_status": "completed",
+      "chunk_count": 1,
+      "embedding_count": 1,
+      "chunks": [
+        {
+          "id": "fc6fc9d5-cf69-4f56-90e0-6818c2230664:0",
+          "chunk_index": 0,
+          "page_number": null,
+          "section_title": null
+        }
+      ],
+      "vector_search_chunk_ids": []
+    },
+    "focus-practices.txt": {
+      "document_id": "37963c5c-e14a-4282-96a7-a84056fbfaf6",
+      "document_name": "focus-practices.txt",
+      "organization_id": "480a5d96-c733-4c15-97c5-b8f71ffa38ba",
+      "source_sha256": "86cd5ebc9dd5f2b0a37fca01bcb8834a8306a605a4502a4753d2950d837d7d47",
+      "processing_status": "completed",
+      "processing_job_id": "afea3dc8-d529-4599-a343-8d45441bb579",
+      "processing_job_status": "completed",
+      "chunk_count": 6,
+      "embedding_count": 6,
+      "chunks": [
+        {
+          "id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:0",
+          "chunk_index": 0,
+          "page_number": null,
+          "section_title": null
+        },
+        {
+          "id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:1",
+          "chunk_index": 1,
+          "page_number": null,
+          "section_title": "Section 1: Purpose"
+        },
+        {
+          "id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:2",
+          "chunk_index": 2,
+          "page_number": null,
+          "section_title": "Section 2: Principle One - Reserve Uninterrupted Blocks"
+        },
+        {
+          "id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:3",
+          "chunk_index": 3,
+          "page_number": null,
+          "section_title": "Section 3: Principle Two - Produce a Defined Result"
+        },
+        {
+          "id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:4",
+          "chunk_index": 4,
+          "page_number": null,
+          "section_title": "Section 4: Daily Practice"
+        },
+        {
+          "id": "37963c5c-e14a-4282-96a7-a84056fbfaf6:5",
+          "chunk_index": 5,
+          "page_number": null,
+          "section_title": "Section 5: Review"
+        }
+      ],
+      "vector_search_chunk_ids": [
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:0",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:1",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:3",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:4",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:2",
+        "37963c5c-e14a-4282-96a7-a84056fbfaf6:5"
+      ]
+    },
+    "hr-restricted.txt": {
+      "document_id": "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4",
+      "document_name": "hr-restricted.txt",
+      "organization_id": "480a5d96-c733-4c15-97c5-b8f71ffa38ba",
+      "source_sha256": "8a698dcaa235b4c4a50a37694579bd3cc39a8392a1faac3183e55106dfeef3da",
+      "processing_status": "completed",
+      "processing_job_id": "aac189f2-b7bc-4101-9a35-db18c6835785",
+      "processing_job_status": "completed",
+      "chunk_count": 1,
+      "embedding_count": 1,
+      "chunks": [
+        {
+          "id": "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4:0",
+          "chunk_index": 0,
+          "page_number": null,
+          "section_title": null
+        }
+      ],
+      "vector_search_chunk_ids": [
+        "45f75d16-d2d4-41d2-bf0f-bf04e6d342b4:0"
+      ]
+    },
+    "leave-policy.txt": {
+      "document_id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c",
+      "document_name": "leave-policy.txt",
+      "organization_id": "480a5d96-c733-4c15-97c5-b8f71ffa38ba",
+      "source_sha256": "89aab21dc3ba227087c31ca46bb5b43d5cdb72413626af8574f8849b72d3ce51",
+      "processing_status": "completed",
+      "processing_job_id": "c0ea1f78-b06c-498e-81a3-9ccadf78ca5e",
+      "processing_job_status": "completed",
+      "chunk_count": 5,
+      "embedding_count": 5,
+      "chunks": [
+        {
+          "id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0",
+          "chunk_index": 0,
+          "page_number": null,
+          "section_title": null
+        },
+        {
+          "id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+          "chunk_index": 1,
+          "page_number": null,
+          "section_title": "Section 1: Full-Time Annual Leave"
+        },
+        {
+          "id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+          "chunk_index": 2,
+          "page_number": null,
+          "section_title": "Section 2: Part-Time Annual Leave"
+        },
+        {
+          "id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+          "chunk_index": 3,
+          "page_number": null,
+          "section_title": "Section 3: Sick Leave"
+        },
+        {
+          "id": "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+          "chunk_index": 4,
+          "page_number": null,
+          "section_title": "Section 4: Parental Leave"
+        }
+      ],
+      "vector_search_chunk_ids": [
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+        "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4"
+      ]
+    },
+    "remote-work-policy.txt": {
+      "document_id": "122568b8-524b-4ef7-adb3-8c594987030c",
+      "document_name": "remote-work-policy.txt",
+      "organization_id": "480a5d96-c733-4c15-97c5-b8f71ffa38ba",
+      "source_sha256": "b4fbd06b125f338676243232f7e26133221196342e902a6725d0a665fa1f0769",
+      "processing_status": "completed",
+      "processing_job_id": "2ce4cc46-9f80-4892-bb77-cc5506088bc9",
+      "processing_job_status": "completed",
+      "chunk_count": 3,
+      "embedding_count": 3,
+      "chunks": [
+        {
+          "id": "122568b8-524b-4ef7-adb3-8c594987030c:0",
+          "chunk_index": 0,
+          "page_number": null,
+          "section_title": null
+        },
+        {
+          "id": "122568b8-524b-4ef7-adb3-8c594987030c:1",
+          "chunk_index": 1,
+          "page_number": null,
+          "section_title": null
+        },
+        {
+          "id": "122568b8-524b-4ef7-adb3-8c594987030c:2",
+          "chunk_index": 2,
+          "page_number": null,
+          "section_title": null
+        }
+      ],
+      "vector_search_chunk_ids": [
+        "122568b8-524b-4ef7-adb3-8c594987030c:0",
+        "122568b8-524b-4ef7-adb3-8c594987030c:2",
+        "122568b8-524b-4ef7-adb3-8c594987030c:1"
+      ]
+    },
+    "revoked-shared.txt": {
+      "document_id": "0c4708f7-d13c-4dcf-99be-fd5292cfebbb",
+      "document_name": "revoked-shared.txt",
+      "organization_id": "480a5d96-c733-4c15-97c5-b8f71ffa38ba",
+      "source_sha256": "8cffa7bad736b416bb59c6ef99f5a6756ff859503172848b43ea73ccf74edb9d",
+      "processing_status": "completed",
+      "processing_job_id": "32d01150-7370-4821-b58b-b3dad05db410",
+      "processing_job_status": "completed",
+      "chunk_count": 1,
+      "embedding_count": 1,
+      "chunks": [
+        {
+          "id": "0c4708f7-d13c-4dcf-99be-fd5292cfebbb:0",
+          "chunk_index": 0,
+          "page_number": null,
+          "section_title": null
+        }
+      ],
+      "vector_search_chunk_ids": [
+        "0c4708f7-d13c-4dcf-99be-fd5292cfebbb:0"
+      ]
+    },
+    "shared-budget.txt": {
+      "document_id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f",
+      "document_name": "shared-budget.txt",
+      "organization_id": "480a5d96-c733-4c15-97c5-b8f71ffa38ba",
+      "source_sha256": "c473a441d20998e844795f504d9f8e366a67003a6247cf098ed1a6b7bc0170fb",
+      "processing_status": "completed",
+      "processing_job_id": "50634aad-cf09-40a8-9577-62ce4286ed92",
+      "processing_job_status": "completed",
+      "chunk_count": 1,
+      "embedding_count": 1,
+      "chunks": [
+        {
+          "id": "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0",
+          "chunk_index": 0,
+          "page_number": null,
+          "section_title": null
+        }
+      ],
+      "vector_search_chunk_ids": [
+        "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+      ]
+    }
+  },
+  "permission_verification": {
+    "roles_verified": [
+      "owner",
+      "admin",
+      "member",
+      "viewer"
+    ],
+    "cross_org_share_verified": true,
+    "revocation_verified": true,
+    "unauthorized_access_verified": true,
+    "deleted_document_excluded": true,
+    "role_retrieval": {
+      "owner": {
+        "user_id": "ec78dba7-785f-42df-9c2a-7c224ea10ebf",
+        "retrieved_target_chunk_ids": [
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+        ],
+        "authorized": true
+      },
+      "admin": {
+        "user_id": "43238ca3-7e36-42b8-bce8-ac5cc5e18f8c",
+        "retrieved_target_chunk_ids": [
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+        ],
+        "authorized": true
+      },
+      "member": {
+        "user_id": "d80deddf-1b60-4459-a441-56c129cfb39a",
+        "retrieved_target_chunk_ids": [
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+        ],
+        "authorized": true
+      },
+      "viewer": {
+        "user_id": "cd0fb8ac-7ef3-4407-b729-141d59ca818d",
+        "retrieved_target_chunk_ids": [
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:2",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:1",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:3",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:4",
+          "754fa1a5-6e9b-43cb-b620-07191ac98c3c:0"
+        ],
+        "authorized": true
+      }
+    },
+    "cross_org_shared_chunk_ids": [
+      "df2cf6ee-45ae-4893-be3e-f0ff4f19556f:0"
+    ]
+  }
+}

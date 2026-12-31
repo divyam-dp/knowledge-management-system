@@ -1,0 +1,23 @@
+Shared Budget Document - Q4 Cross-Organization Review
+
+This document contains shared budget information accessible to authorized personnel from multiple organizations.
+
+Q4 Budget Summary:
+
+Total Budget: $4,200,000
+Q4 Revenue Projection: $4,200,000
+Q4 Expense Projection: $3,800,000
+Net Projection: $400,000
+
+Revenue by Source:
+- Enterprise Software Subscriptions: $2,100,000
+- Professional Services: $1,200,000
+- Training Programs: $900,000
+
+Expense by Category:
+- Personnel: $2,000,000
+- Software and Licenses: $800,000
+- Marketing: $500,000
+- Office and Facilities: $500,000
+
+This document is shared between Organization A and Organization B for collaborative budget planning.
