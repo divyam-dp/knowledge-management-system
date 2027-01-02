@@ -14,7 +14,8 @@
   closed and cleared.
 - `KMS_ENV_FILE` overrides the dotenv path; setting it to an empty string
   disables dotenv loading. Pytest sets this override before importing app
-  modules and uses dummy settings, so tests do not load `backend/.env`.
+  modules and uses dummy settings, so pytest runs after this isolation change
+  do not load `backend/.env`.
 - Regression coverage exercises invalid and missing configuration, timeout
   settings, and a mocked assistant-provider failure.
 
@@ -27,8 +28,11 @@
 - MongoDB failures are mapped to a 503 response, and assistant-provider
   failures are mapped to a 502 response. FastAPI error responses use the
   standard `detail` key; validation errors use FastAPI's standard detail list.
-- The endpoint/service review did not identify another confirmed API or
-  business-logic defect to change in this stabilization pass.
+- Audit result: no confirmed API or business-logic defects were found. This
+  does not mean the code was fully reviewed.
+- Earlier pytest runs, before the `KMS_ENV_FILE` isolation change, may have
+  loaded `backend/.env` through the settings singleton. Credentials are being
+  rotated, so no action beyond rotation is required.
 
 ## Known limitations
 
@@ -40,6 +44,11 @@
 - Atlas vector-index setup remains best-effort during API startup; a failure
   is logged and vector retrieval may remain unavailable until the index is
   fixed.
+- Undeclared imports: `groq`
+  (`backend/app/services/assistant_service.py`), `requests`
+  (`backend/app/services/atlas_vector_index_service.py`), and
+  `sentence-transformers` (`backend/app/services/embedding_service.py`) are
+  not declared in `requirements.txt`. Track this as a separate dependency task.
 
 See `docs/backend/security-known-limitations.md` and
 `docs/security/credential-rotation.md` for related operational guidance.
