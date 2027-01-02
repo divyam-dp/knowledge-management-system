@@ -383,7 +383,10 @@ async def get_memberships_by_organization(
         "status": "active",
     }
 
-    users_cursor = users_collection.find(user_query).limit(len(user_ids))
+    users_cursor = users_collection.find(
+        user_query,
+        {"_id": 1, "email": 1, "full_name": 1},
+    ).limit(len(user_ids))
     users = await users_cursor.to_list(length=len(user_ids))
 
     users_by_id = {

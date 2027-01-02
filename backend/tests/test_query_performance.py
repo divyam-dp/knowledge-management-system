@@ -109,11 +109,73 @@ async def test_organization_members_query_is_indexed_and_paginated(monkeypatch):
     membership_cursor.limit.assert_called_once_with(51)
     membership_cursor.to_list.assert_awaited_once_with(length=51)
     user_collection.find.assert_called_once_with(
-        {"_id": {"$in": ["user-1"]}, "status": "active"}
+        {"_id": {"$in": ["user-1"]}, "status": "active"},
+        {"_id": 1, "email": 1, "full_name": 1},
     )
     users_cursor.limit.assert_called_once_with(1)
     users_cursor.to_list.assert_awaited_once_with(length=1)
     assert len(result) == 1
+
+
+@pytest.mark.asyncio
+async def test_membership_enrichment_projects_only_profile_fields(monkeypatch):
+    membership_cursor = _cursor(
+        [
+            {
+                "_id": "membership-1",
+                "user_id": "user-1",
+                "organization_id": "org-1",
+                "status": "active",
+                "created_at": "2027-01-01",
+                "role": "member",
+                "employee_id": "E-1",
+            }
+        ]
+    )
+    users_cursor = _cursor(
+        [
+            {
+                "_id": "user-1",
+                "email": "user@example.test",
+                "full_name": "Test User",
+            }
+        ]
+    )
+    member_collection = MagicMock()
+    member_collection.find.return_value = membership_cursor
+    user_collection = MagicMock()
+    user_collection.find.return_value = users_cursor
+    monkeypatch.setattr(
+        memberships,
+        "get_database",
+        lambda: {
+            memberships.COLLECTION_NAME: member_collection,
+            memberships.USERS_COLLECTION: user_collection,
+        },
+    )
+
+    result = await memberships.get_memberships_by_organization(
+        "org-1",
+        status=MembershipStatus.ACTIVE,
+    )
+
+    user_collection.find.assert_called_once_with(
+        {"_id": {"$in": ["user-1"]}, "status": "active"},
+        {"_id": 1, "email": 1, "full_name": 1},
+    )
+    assert result == [
+        {
+            "id": "membership-1",
+            "user_id": "user-1",
+            "organization_id": "org-1",
+            "status": "active",
+            "created_at": "2027-01-01",
+            "role": "member",
+            "employee_id": "E-1",
+            "email": "user@example.test",
+            "full_name": "Test User",
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -170,7 +232,8 @@ async def test_membership_pages_cover_all_rows_without_gaps_or_duplicates(
     member_collection.find.side_effect = lambda _query: _paged_cursor(rows)
     user_collection = MagicMock()
 
-    def find_users(query):
+    def find_users(query, projection=None, *_args):
+        assert projection == {"_id": 1, "email": 1, "full_name": 1}
         requested = set(query["_id"]["$in"])
         return _paged_cursor([user for user in users if user["_id"] in requested])
 
@@ -306,9 +369,11 @@ async def test_membership_search_pages_are_bounded_and_complete(monkeypatch):
             to_list_lengths.append(length)
             return self.items[:length]
 
-    def find_users(query, _projection=None):
+    def find_users(query, projection=None, *_args):
         if "$or" in query:
+            assert projection == {"_id": 1}
             return TrackedCursor(users)
+        assert projection == {"_id": 1, "email": 1, "full_name": 1}
         user_ids = set(query["_id"]["$in"])
         return TrackedCursor([user for user in users if user["_id"] in user_ids])
 
