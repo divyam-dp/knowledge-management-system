@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 
 from app.core.dependencies import get_current_user
 from app.core.permissions import (
+    ensure_can_manage_folder,
     ensure_can_manage_document,
     ensure_can_delete_document,
     ensure_can_restore_document,
@@ -1175,6 +1176,7 @@ async def move_existing_document(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Destination folder not found",
             )
+        ensure_can_manage_folder(current_user, destination_folder)
 
     # No operation needed if the document is already there.
     if current_folder_id == destination_folder_id:

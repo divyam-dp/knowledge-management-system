@@ -60,18 +60,34 @@ async def create_organization_join_request(
 @router.get(
     "/{organization_id}/join-requests/",
     dependencies=[
-        Depends(require_roles(OrgRole.OWNER, OrgRole.ADMIN)),
         Depends(require_current_organization),
     ],
 )
 async def list_organization_join_requests(
     organization_id: str,
+    current_user: dict = Depends(get_join_request_user),
     request_status: JoinRequestStatus | None = Query(
         default=None,
         alias="status",
     ),
 ):
     try:
+        if current_user.get("role") not in {
+            OrgRole.OWNER.value,
+            OrgRole.ADMIN.value,
+        }:
+            requests = await get_user_join_requests(current_user["id"])
+            return [
+                request
+                for request in requests
+                if request.get("user_id") == current_user["id"]
+                and request.get("organization_id") == organization_id
+                and (
+                    request_status is None
+                    or request.get("status") == request_status.value
+                )
+            ]
+
         return await get_organization_join_requests(
             organization_id=organization_id,
             status=request_status,

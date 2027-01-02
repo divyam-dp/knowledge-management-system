@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.core.dependencies import get_current_user
 from app.core.permissions import (
     get_document_access_levels,
+    ensure_can_read_folder,
     ensure_can_manage_folder,
+    can_manage_owned_resource,
     ensure_can_permanently_delete,
     ensure_can_write,
 )
@@ -69,6 +71,8 @@ async def create_new_folder(
                 detail="Parent folder not found",
             )
 
+        ensure_can_manage_folder(current_user, parent_folder)
+
     if await folder_name_exists(
         request.name,
         parent_folder_id,
@@ -105,6 +109,11 @@ async def list_deleted_folders(
     folders = await get_deleted_folders(
         organization_id=current_user["organization_id"],
     )
+    folders = [
+        folder
+        for folder in folders
+        if can_manage_owned_resource(current_user, folder)
+    ]
 
     return {
         "items": folders,
@@ -124,6 +133,11 @@ async def list_folders(
         parent_folder_id,
         organization_id=current_user["organization_id"],
     )
+    folders = [
+        folder
+        for folder in folders
+        if can_manage_owned_resource(current_user, folder)
+    ]
 
     return {
         "items": folders,
@@ -151,6 +165,8 @@ async def get_folder_details(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Folder not found",
         )
+
+    ensure_can_read_folder(current_user, folder)
 
     return folder
 
@@ -218,10 +234,17 @@ async def get_folder_contents_endpoint(
             detail="Folder not found",
         )
 
+    ensure_can_read_folder(current_user, folder)
+
     contents = await get_folder_contents(
         folder_id,
         organization_id=organization_id,
     )
+    child_folders = [
+        child
+        for child in contents.get("child_folders", [])
+        if can_manage_owned_resource(current_user, child)
+    ]
     documents = contents.get("documents", [])
     access_levels = await get_document_access_levels(
         current_user=current_user,
@@ -239,6 +262,8 @@ async def get_folder_contents_endpoint(
     return {
         "folder": folder,
         **contents,
+        "child_folders": child_folders,
+        "total_folders": len(child_folders),
         "documents": visible_documents,
         "total_documents": len(visible_documents),
     }
