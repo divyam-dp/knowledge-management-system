@@ -136,7 +136,8 @@ async def test_replace_document_chunks_opens_async_session_without_await(
     monkeypatch,
 ):
     collection = _FakeCollection()
-    database, session = _make_fake_database(collection)
+    jobs = _FakeJobs()
+    database, session = _make_fake_database(collection, jobs=jobs)
 
     monkeypatch.setattr(repo, "get_database", lambda: database)
     monkeypatch.setattr(
@@ -162,6 +163,7 @@ async def test_replace_document_chunks_opens_async_session_without_await(
     assert stored == 1
     database.client.start_session.assert_called_once_with()
     assert session.transaction_calls == 1
+    assert jobs.update_one_calls[0][2]["session"] is session
 
     # Fencing write validates job ownership inside the transaction.
     assert len(collection.bulk_write_calls) == 1

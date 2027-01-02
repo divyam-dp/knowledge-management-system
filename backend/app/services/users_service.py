@@ -12,9 +12,6 @@ from app.schemas.users import (
     UserStatus,
 )
 from app.core.security import hash_password
-from app.services.domain_membership_service import (
-    auto_assign_membership_by_verified_domain,
-)
 
 USERS_COLLECTION = "users"
 ORGANIZATIONS_COLLECTION = "organizations"
@@ -51,8 +48,6 @@ async def signup_user(user_data: UserSignupRequest) -> dict:
     except DuplicateKeyError as exc:
         raise ValueError("Email already registered.") from exc
 
-    auto_assignment = await auto_assign_membership_by_verified_domain(user)
-
     response_user = {
         "id": user_id,
         "email": user["email"],
@@ -63,38 +58,15 @@ async def signup_user(user_data: UserSignupRequest) -> dict:
         "updated_at": now,
     }
 
-    if auto_assignment is not None:
-        assigned_user = auto_assignment["user"]
-        assigned_membership = auto_assignment["membership"]
-
-        response_user["parent_organization_id"] = assigned_user.get(
-            "parent_organization_id"
-        )
-        response_user["updated_at"] = assigned_user.get(
-            "updated_at",
-            response_user["updated_at"],
-        )
-
-        return {
-            "user": response_user,
-            "membership": {
-                "id": str(assigned_membership["_id"]),
-                "user_id": user_id,
-                "organization_id": assigned_membership["organization_id"],
-                "employee_id": assigned_membership.get("employee_id"),
-                "role": assigned_membership["role"],
-                "status": assigned_membership["status"],
-                "joined_at": assigned_membership.get("joined_at"),
-                "created_at": assigned_membership.get("created_at"),
-                "updated_at": assigned_membership.get("updated_at"),
-            },
-        }
-
     return {
         "user": response_user
     }
 
-async def register_user(user_data: UserRegistrationRequest) -> dict:
+async def register_user(
+    user_data: UserRegistrationRequest,
+    *,
+    organization_id: str,
+) -> dict:
     db = get_database()
 
     users_collection = db[USERS_COLLECTION]
@@ -103,21 +75,20 @@ async def register_user(user_data: UserRegistrationRequest) -> dict:
 
     organization_name = user_data.parent_organization_name.strip()
 
-    # Find the organization by name, ignoring letter case.
+    # Resolve the organization from the authenticated caller's organization ID.
+    # Never allow a request body to choose a different organization by name.
     organization = await organizations_collection.find_one(
         {
-            "name": {
-                "$regex": f"^{__import__('re').escape(organization_name)}$",
-                "$options": "i",
-            },
+            "_id": organization_id,
             "status": OrgStatus.ACTIVE.value,
         }
     )
 
     if organization is None:
-        raise ValueError(
-            "Organization not found or inactive. Please check the organization name."
-        )
+        raise ValueError("Organization not found or inactive.")
+
+    if organization.get("name", "").strip().casefold() != organization_name.casefold():
+        raise ValueError("Organization name does not match the authenticated organization.")
 
     organization_id = organization["_id"]
 

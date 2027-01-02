@@ -109,18 +109,28 @@ async def get_user(
     return serialize_user(user)
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
-async def create_new_user(request: UserRegistrationRequest):
-    """Register a user in an existing active organization."""
+async def create_new_user(
+    request: UserRegistrationRequest,
+    current_user: dict = Depends(
+        require_roles(
+            OrgRole.OWNER,
+            OrgRole.ADMIN,
+        )
+    ),
+):
+    """Register a user in the authenticated owner's/admin's organization."""
 
     try:
-        return await register_user(request)
+        return await register_user(
+            request,
+            organization_id=current_user["organization_id"],
+        )
 
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
-
 @router.patch("/{user_id}/status")
 async def update_user_status(
     user_id: str,
@@ -151,14 +161,40 @@ async def update_user_status(
             detail="User not found.",
         )
 
+    target_membership = await db["organization_members"].find_one(
+        {
+            "user_id": user_id,
+            "organization_id": organization_id,
+            "status": MembershipStatus.ACTIVE.value,
+        }
+    )
+
+    if target_membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active organization membership not found.",
+        )
+
     organization = await db["organizations"].find_one(
         {"_id": organization_id}
     )
 
-    if organization and organization.get("owner_user_id") == user_id:
+    if target_membership.get("role") == OrgRole.OWNER.value or (
+        organization and organization.get("owner_user_id") == user_id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="The organization owner cannot be deactivated through this endpoint.",
+        )
+
+    if (
+        current_user["role"] == OrgRole.ADMIN.value
+        and target_membership.get("role")
+        in {OrgRole.OWNER.value, OrgRole.ADMIN.value}
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admins cannot change the status of an owner or another admin.",
         )
 
     await db["users"].update_one(

@@ -56,6 +56,14 @@ def ensure_can_manage_folder(current_user: dict, folder: dict) -> None:
         )
 
 
+def ensure_can_read_folder(current_user: dict, folder: dict) -> None:
+    if not can_manage_owned_resource(current_user, folder):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this folder.",
+        )
+
+
 def ensure_can_permanently_delete(current_user: dict) -> None:
     if not is_admin(current_user):
         raise HTTPException(

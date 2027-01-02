@@ -182,7 +182,8 @@ async def test_register_user_awaits_transaction(monkeypatch):
             full_name="Acme Member",
             password="KmsTest!2026",
             parent_organization_name="Acme Test Organization",
-        )
+        ),
+        organization_id="org-acme",
     )
 
     assert result["user"]["parent_organization_id"] == "org-acme"
