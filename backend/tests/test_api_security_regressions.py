@@ -760,6 +760,120 @@ async def test_membership_listing_sets_pagination_headers(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query",),
+    [
+        ("limit=0",),
+        ("limit=201",),
+        ("offset=-1",),
+        ("limit=abc",),
+        ("offset=abc",),
+    ],
+)
+async def test_membership_listing_rejects_invalid_pagination(
+    query,
+    monkeypatch,
+):
+    list_members = AsyncMock(return_value=[])
+    monkeypatch.setattr(
+        memberships_endpoint,
+        "get_memberships_by_organization",
+        list_members,
+    )
+    app = _test_app(
+        memberships_endpoint.router,
+        current_user=_user("admin"),
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            f"/api/v1/organizations/org-1/members/?{query}"
+        )
+
+    assert response.status_code == 422
+    list_members.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_membership_listing_maps_search_user_cap_error_to_400(monkeypatch):
+    list_members = AsyncMock(
+        side_effect=ValueError(
+            "Search matches more than 1000 active users; narrow the search."
+        )
+    )
+    monkeypatch.setattr(
+        memberships_endpoint,
+        "get_memberships_by_organization",
+        list_members,
+    )
+    app = _test_app(
+        memberships_endpoint.router,
+        current_user=_user("admin"),
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/api/v1/organizations/org-1/members/?search=a&limit=50"
+        )
+
+    assert response.status_code == 400
+    assert "more than 1000 active users" in response.json()["detail"]
+    list_members.assert_awaited_once_with(
+        organization_id="org-1",
+        status=memberships_endpoint.MembershipStatus.ACTIVE,
+        search="a",
+        limit=50,
+        offset=0,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("router", "path", "repository_module", "repository_attr"),
+    [
+        (
+            memberships_endpoint.router,
+            "/api/v1/organizations/org-2/members/",
+            memberships_endpoint,
+            "get_memberships_by_organization",
+        ),
+        (
+            join_requests_endpoint.router,
+            "/api/v1/organizations/org-2/join-requests/",
+            join_requests_endpoint,
+            "get_organization_join_requests",
+        ),
+    ],
+    ids=["members", "join-requests"],
+)
+async def test_admin_cannot_list_another_organizations_records(
+    router,
+    path,
+    repository_module,
+    repository_attr,
+    monkeypatch,
+):
+    repository_call = AsyncMock(return_value=[])
+    monkeypatch.setattr(repository_module, repository_attr, repository_call)
+    app = _test_app(router, current_user=_user("admin"))
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(path)
+
+    assert response.status_code == 403
+    repository_call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_source_admin_cannot_transfer_member_without_destination_approval():
     app = _test_app(
         memberships_endpoint.router,

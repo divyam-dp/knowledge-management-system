@@ -359,3 +359,65 @@ async def test_replace_document_chunks_preserves_existing_created_at(
 
     op = collection.bulk_write_calls[0][0][0]
     assert op._doc["created_at"] == existing_created_at
+
+@pytest.mark.asyncio
+async def test_replace_document_chunks_fencing_write_requires_current_worker_and_lease(
+    monkeypatch,
+):
+    collection = _FakeCollection()
+    jobs = _FakeJobs()
+    database, _session = _make_fake_database(collection, jobs=jobs)
+    monkeypatch.setattr(repo, "get_database", lambda: database)
+    monkeypatch.setattr(
+        repo,
+        "_normalize_embedding",
+        lambda _: [0.0] * repo.EMBEDDING_DIMENSION,
+    )
+
+    await repo.replace_document_chunks(
+        document_id="doc-fence",
+        chunks=[{"chunk_index": 0, "content": "fenced"}],
+        organization_id="org-fence",
+        job_id="job-fence",
+        worker_id="worker-fence",
+        attempt_number=2,
+    )
+
+    fence_query, fence_update, kwargs = jobs.update_one_calls[0]
+    assert fence_query["id"] == "job-fence"
+    assert fence_query["document_id"] == "doc-fence"
+    assert fence_query["status"] == "processing"
+    assert fence_query["worker_id"] == "worker-fence"
+    assert fence_query["attempts"] == 2
+    assert "$gt" in fence_query["lease_expires_at"]
+    assert fence_update["$inc"] == {"chunk_write_fence": 1}
+    assert "session" in kwargs
+
+
+@pytest.mark.asyncio
+async def test_replace_document_chunks_aborts_when_ownership_fence_does_not_match(
+    monkeypatch,
+):
+    collection = _FakeCollection()
+    jobs = _FakeJobs()
+    jobs.update_one = AsyncMock(return_value=MagicMock(matched_count=0))
+    database, _session = _make_fake_database(collection, jobs=jobs)
+    monkeypatch.setattr(repo, "get_database", lambda: database)
+    monkeypatch.setattr(
+        repo,
+        "_normalize_embedding",
+        lambda _: [0.0] * repo.EMBEDDING_DIMENSION,
+    )
+
+    with pytest.raises(RuntimeError, match="no longer owns processing job"):
+        await repo.replace_document_chunks(
+            document_id="doc-fence",
+            chunks=[{"chunk_index": 0, "content": "fenced"}],
+            organization_id="org-fence",
+            job_id="job-fence",
+            worker_id="stale-worker",
+            attempt_number=1,
+        )
+
+    assert collection.bulk_write_calls == []
+    assert collection.delete_many_calls == []
