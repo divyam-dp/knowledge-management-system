@@ -16,15 +16,13 @@ from app.schemas.auth import (
 )
 from app.schemas.organizations import MembershipStatus, OrgStatus
 from app.schemas.users import UserSignupRequest, UserStatus
-from app.services.domain_membership_service import (
-    auto_assign_membership_by_verified_domain,
-)
 from app.services.users_service import signup_user
 
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"],
 )
+
 
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
 async def signup(request: UserSignupRequest):
@@ -92,27 +90,20 @@ async def login(request: LoginRequest):
         )
 
     if not organization_id or membership is None:
-        auto_assignment = await auto_assign_membership_by_verified_domain(user)
+        token, expires_in = create_onboarding_token(user["_id"])
 
-        if auto_assignment is not None:
-            user = auto_assignment["user"]
-            membership = auto_assignment["membership"]
-            organization_id = auto_assignment["organization"]["_id"]
-        else:
-            token, expires_in = create_onboarding_token(user["_id"])
-
-            return OnboardingTokenResponse(
-                access_token=token,
-                expires_in=expires_in,
-                onboarding=True,
-                user=OnboardingUser(
-                    id=user["_id"],
-                    email=user["email"],
-                    full_name=user["full_name"],
-                    organization_id=None,
-                    role=None,
-                ),
-            )
+        return OnboardingTokenResponse(
+            access_token=token,
+            expires_in=expires_in,
+            onboarding=True,
+            user=OnboardingUser(
+                id=user["_id"],
+                email=user["email"],
+                full_name=user["full_name"],
+                organization_id=None,
+                role=None,
+            ),
+        )
 
     # Validate organization status.
     organization = await db["organizations"].find_one(

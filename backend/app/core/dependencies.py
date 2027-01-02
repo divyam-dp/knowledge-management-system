@@ -36,9 +36,9 @@ async def get_current_user(
         organization_id = payload.get("org_id")
         token_type = payload.get("token_type")
 
-        if token_type == ONBOARDING_TOKEN_TYPE:
+        if token_type != ACCESS_TOKEN_TYPE:
             raise InvalidTokenError(
-                "Onboarding token is not valid for this resource."
+                "A valid access token is required for this resource."
             )
 
         if not user_id or not organization_id:
@@ -229,7 +229,6 @@ async def get_join_request_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your account is inactive or suspended.",
         )
-
     return {
         "id": user["_id"],
         "email": user["email"],
