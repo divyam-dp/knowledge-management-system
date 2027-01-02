@@ -5,6 +5,7 @@ from pymongo import ASCENDING
 from pymongo.errors import DuplicateKeyError
 
 from app.db.mongodb import get_database
+from app.repositories.pagination import build_page
 from app.schemas.organizations import JoinRequestStatus, OrgStatus
 
 COLLECTION_NAME = "organization_join_requests"
@@ -141,8 +142,14 @@ async def get_join_request(
 async def list_join_requests_by_organization(
     organization_id: str,
     status: JoinRequestStatus | None = None,
+    limit: int = 50,
+    offset: int = 0,
 ) -> list[dict]:
     """Retrieve join requests belonging to an organization."""
+    if not 1 <= limit <= 200:
+        raise ValueError("Limit must be between 1 and 200.")
+    if offset < 0:
+        raise ValueError("Offset cannot be negative.")
 
     collection = get_database()[COLLECTION_NAME]
 
@@ -151,14 +158,23 @@ async def list_join_requests_by_organization(
     if status is not None:
         query["status"] = status.value
 
-    cursor = collection.find(query).sort("created_at", ASCENDING)
+    cursor = (
+        collection.find(query)
+        .sort("created_at", ASCENDING)
+        .skip(offset)
+        .limit(limit + 1)
+    )
 
-    join_requests = await cursor.to_list(length=None)
+    join_requests = await cursor.to_list(length=limit + 1)
 
-    return [
-        _serialize_join_request(join_request)
-        for join_request in join_requests
-    ]
+    return build_page(
+        [
+            _serialize_join_request(join_request)
+            for join_request in join_requests
+        ],
+        limit=limit,
+        offset=offset,
+    )
 
 
 async def list_join_requests_by_user(user_id: str) -> list[dict]:

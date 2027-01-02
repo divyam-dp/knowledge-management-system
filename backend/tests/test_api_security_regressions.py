@@ -12,6 +12,7 @@ from app.api.v1.endpoints import memberships as memberships_endpoint
 from app.api.v1.endpoints import users as users_endpoint
 from app.core import dependencies as auth_dependencies
 from app.core.dependencies import get_current_user, get_join_request_user
+from app.repositories.pagination import PaginatedList
 
 
 def _user(role: str = "owner") -> dict:
@@ -556,7 +557,206 @@ async def test_admin_can_list_organization_join_requests(monkeypatch):
     list_requests.assert_awaited_once_with(
         organization_id="org-1",
         status=None,
+        limit=50,
+        offset=0,
     )
+
+
+@pytest.mark.asyncio
+async def test_admin_join_request_listing_forwards_page_parameters(monkeypatch):
+    list_requests = AsyncMock(return_value=[])
+    monkeypatch.setattr(
+        join_requests_endpoint,
+        "get_organization_join_requests",
+        list_requests,
+    )
+    app = _test_app(
+        join_requests_endpoint.router,
+        current_user=_user("admin"),
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/api/v1/organizations/org-1/join-requests/?limit=25&offset=50"
+        )
+
+    assert response.status_code == 200
+    list_requests.assert_awaited_once_with(
+        organization_id="org-1",
+        status=None,
+        limit=25,
+        offset=50,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query",),
+    [
+        ("limit=0",),
+        ("limit=201",),
+        ("offset=-1",),
+        ("limit=abc",),
+        ("offset=abc",),
+    ],
+)
+async def test_admin_join_request_listing_rejects_invalid_pagination(
+    query,
+    monkeypatch,
+):
+    list_requests = AsyncMock(return_value=[])
+    monkeypatch.setattr(
+        join_requests_endpoint,
+        "get_organization_join_requests",
+        list_requests,
+    )
+    app = _test_app(
+        join_requests_endpoint.router,
+        current_user=_user("admin"),
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            f"/api/v1/organizations/org-1/join-requests/?{query}"
+        )
+
+    assert response.status_code == 422
+    list_requests.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("items", "has_more", "next_offset", "expected_has_more", "expected_next"),
+    [
+        ([{"id": "item-1"}], False, None, "false", None),
+        ([{"id": "item-1"}], True, 25, "true", "25"),
+        ([], False, None, "false", None),
+    ],
+    ids=["last-page", "middle-page", "empty"],
+)
+async def test_admin_join_request_listing_sets_pagination_headers(
+    items,
+    has_more,
+    next_offset,
+    expected_has_more,
+    expected_next,
+    monkeypatch,
+):
+    list_requests = AsyncMock(
+        return_value=PaginatedList(
+            items,
+            has_more=has_more,
+            next_offset=next_offset,
+        )
+    )
+    monkeypatch.setattr(
+        join_requests_endpoint,
+        "get_organization_join_requests",
+        list_requests,
+    )
+    app = _test_app(
+        join_requests_endpoint.router,
+        current_user=_user("admin"),
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/api/v1/organizations/org-1/join-requests/?limit=25&offset=0"
+        )
+
+    assert response.status_code == 200
+    assert response.json() == items
+    assert response.headers["x-has-more"] == expected_has_more
+    assert response.headers.get("x-next-offset") == expected_next
+
+
+@pytest.mark.asyncio
+async def test_membership_listing_forwards_page_parameters(monkeypatch):
+    list_members = AsyncMock(return_value=[])
+    monkeypatch.setattr(
+        memberships_endpoint,
+        "get_memberships_by_organization",
+        list_members,
+    )
+    app = _test_app(
+        memberships_endpoint.router,
+        current_user=_user("admin"),
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/api/v1/organizations/org-1/members/?limit=25&offset=50"
+        )
+
+    assert response.status_code == 200
+    list_members.assert_awaited_once_with(
+        organization_id="org-1",
+        status=memberships_endpoint.MembershipStatus.ACTIVE,
+        search=None,
+        limit=25,
+        offset=50,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("items", "has_more", "next_offset", "expected_has_more", "expected_next"),
+    [
+        ([{"id": "item-1"}], False, None, "false", None),
+        ([{"id": "item-1"}], True, 25, "true", "25"),
+        ([], False, None, "false", None),
+    ],
+    ids=["last-page", "middle-page", "empty"],
+)
+async def test_membership_listing_sets_pagination_headers(
+    items,
+    has_more,
+    next_offset,
+    expected_has_more,
+    expected_next,
+    monkeypatch,
+):
+    list_members = AsyncMock(
+        return_value=PaginatedList(
+            items,
+            has_more=has_more,
+            next_offset=next_offset,
+        )
+    )
+    monkeypatch.setattr(
+        memberships_endpoint,
+        "get_memberships_by_organization",
+        list_members,
+    )
+    app = _test_app(
+        memberships_endpoint.router,
+        current_user=_user("admin"),
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/api/v1/organizations/org-1/members/?limit=25&offset=0"
+        )
+
+    assert response.status_code == 200
+    assert response.json() == items
+    assert response.headers["x-has-more"] == expected_has_more
+    assert response.headers.get("x-next-offset") == expected_next
 
 
 @pytest.mark.asyncio

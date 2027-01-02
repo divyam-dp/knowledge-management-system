@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from app.core.permissions import (
@@ -32,14 +32,26 @@ class EmployeeTransferRequest(BaseModel):
 @router.get("/")
 async def list_organization_members(
     organization_id: str,
+    response: Response,
     search: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ):
     try:
-        return await get_memberships_by_organization(
+        memberships = await get_memberships_by_organization(
             organization_id=organization_id,
             status=MembershipStatus.ACTIVE,
             search=search,
+            limit=limit,
+            offset=offset,
         )
+        response.headers["X-Has-More"] = (
+            "true" if getattr(memberships, "has_more", False) else "false"
+        )
+        next_offset = getattr(memberships, "next_offset", None)
+        if next_offset is not None:
+            response.headers["X-Next-Offset"] = str(next_offset)
+        return memberships
 
     except ValueError as exc:
         raise HTTPException(

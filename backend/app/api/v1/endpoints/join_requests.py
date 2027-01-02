@@ -1,4 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    status,
+)
 
 from app.core.dependencies import (
     get_join_request_user,
@@ -65,11 +72,14 @@ async def create_organization_join_request(
 )
 async def list_organization_join_requests(
     organization_id: str,
+    response: Response,
     current_user: dict = Depends(get_join_request_user),
     request_status: JoinRequestStatus | None = Query(
         default=None,
         alias="status",
     ),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ):
     try:
         if current_user.get("role") not in {
@@ -77,7 +87,7 @@ async def list_organization_join_requests(
             OrgRole.ADMIN.value,
         }:
             requests = await get_user_join_requests(current_user["id"])
-            return [
+            requests = [
                 request
                 for request in requests
                 if request.get("user_id") == current_user["id"]
@@ -87,11 +97,21 @@ async def list_organization_join_requests(
                     or request.get("status") == request_status.value
                 )
             ]
+        else:
+            requests = await get_organization_join_requests(
+                organization_id=organization_id,
+                status=request_status,
+                limit=limit,
+                offset=offset,
+            )
 
-        return await get_organization_join_requests(
-            organization_id=organization_id,
-            status=request_status,
+        response.headers["X-Has-More"] = (
+            "true" if getattr(requests, "has_more", False) else "false"
         )
+        next_offset = getattr(requests, "next_offset", None)
+        if next_offset is not None:
+            response.headers["X-Next-Offset"] = str(next_offset)
+        return requests
 
     except ValueError as exc:
         raise HTTPException(

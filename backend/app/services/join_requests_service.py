@@ -57,10 +57,14 @@ async def submit_join_request(
 async def get_organization_join_requests(
     organization_id: str,
     status: JoinRequestStatus | None = None,
+    limit: int = 50,
+    offset: int = 0,
 ) -> list[dict]:
     requests = await list_join_requests_by_organization(
         organization_id=organization_id,
         status=status,
+        limit=limit,
+        offset=offset,
     )
     if not requests:
         return []

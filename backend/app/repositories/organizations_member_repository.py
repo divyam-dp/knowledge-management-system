@@ -6,11 +6,13 @@ from pymongo import ASCENDING
 from pymongo.errors import DuplicateKeyError
 
 from app.db.mongodb import get_database
+from app.repositories.pagination import build_page
 from app.schemas.organizations import OrgRole, MembershipStatus
 
 COLLECTION_NAME = "organization_members"
 USERS_COLLECTION = "users"
 organizations_COLLECTION = "organizations"
+MAX_MEMBERSHIP_SEARCH_USERS = 1000
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -312,8 +314,14 @@ async def get_memberships_by_organization(
     organization_id: str,
     status: MembershipStatus | None = None,
     search: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
 ) -> list[dict]:
     """Retrieve organization memberships enriched with active user profiles."""
+    if not 1 <= limit <= 200:
+        raise ValueError("Limit must be between 1 and 200.")
+    if offset < 0:
+        raise ValueError("Offset cannot be negative.")
 
     db = get_database()
 
@@ -325,12 +333,49 @@ async def get_memberships_by_organization(
     if status is not None:
         query["status"] = status.value
 
-    cursor = memberships_collection.find(query).sort("created_at", ASCENDING)
-    memberships = await cursor.to_list(length=None)
+    search_term = (search or "").strip()
+    if search_term:
+        escaped_search = re.escape(search_term)
+        matching_users = await users_collection.find(
+            {
+                "status": "active",
+                "$or": [
+                    {"email": {"$regex": escaped_search, "$options": "i"}},
+                    {
+                        "full_name": {
+                            "$regex": escaped_search,
+                            "$options": "i",
+                        }
+                    },
+                ],
+            },
+            {"_id": 1},
+        ).limit(MAX_MEMBERSHIP_SEARCH_USERS + 1).to_list(
+            length=MAX_MEMBERSHIP_SEARCH_USERS + 1
+        )
+        if len(matching_users) > MAX_MEMBERSHIP_SEARCH_USERS:
+            raise ValueError(
+                "Search matches more than 1000 active users; "
+                "narrow the search."
+            )
+        matching_user_ids = [user["_id"] for user in matching_users]
+        if not matching_user_ids:
+            return build_page([], limit=limit, offset=offset)
+        query["user_id"] = {"$in": matching_user_ids}
+
+    cursor = (
+        memberships_collection.find(query)
+        .sort("created_at", ASCENDING)
+        .skip(offset)
+        .limit(limit + 1)
+    )
+    memberships = await cursor.to_list(length=limit + 1)
 
     if not memberships:
-        return []
+        return build_page([], limit=limit, offset=offset)
 
+    has_more = len(memberships) > limit
+    memberships = memberships[:limit]
     user_ids = [membership["user_id"] for membership in memberships]
 
     user_query = {
@@ -338,17 +383,8 @@ async def get_memberships_by_organization(
         "status": "active",
     }
 
-    search_term = (search or "").strip()
-
-    if search_term:
-        escaped_search = re.escape(search_term)
-        user_query["$or"] = [
-            {"email": {"$regex": escaped_search, "$options": "i"}},
-            {"full_name": {"$regex": escaped_search, "$options": "i"}},
-        ]
-
-    users_cursor = users_collection.find(user_query)
-    users = await users_cursor.to_list(length=None)
+    users_cursor = users_collection.find(user_query).limit(len(user_ids))
+    users = await users_cursor.to_list(length=len(user_ids))
 
     users_by_id = {
         user["_id"]: user
@@ -370,7 +406,12 @@ async def get_memberships_by_organization(
 
         result.append(enriched_membership)
 
-    return result
+    return build_page(
+        result,
+        limit=limit,
+        offset=offset,
+        has_more=has_more,
+    )
 
 async def get_user_membership_history(user_id: str) -> list[dict]:
     """Retrieve all current and historical memberships for a user."""
