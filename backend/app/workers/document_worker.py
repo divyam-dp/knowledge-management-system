@@ -26,7 +26,7 @@ from app.repositories.document_repository import (
 )
 from app.repositories.document_chunk_repository import (
     replace_document_chunks,
-    get_document_chunks,
+    count_document_chunks,
 )
 from app.services.document_extractor import extract_text_structure
 from app.services.embedding_service import EMBEDDING_DIMENSION, encode_documents
@@ -221,14 +221,14 @@ async def process_job(job: dict, worker_id: str) -> None:
             )
 
         # Verify chunks are actually persisted before marking completed.
-        stored_chunks = await get_document_chunks(
+        stored_count = await count_document_chunks(
             document_id,
             organization_id=organization_id,
         )
-        if len(stored_chunks) != total_chunks:
+        if stored_count != total_chunks:
             raise RuntimeError(
                 f"Chunk persistence verification failed: expected "
-                f"{total_chunks}, found {len(stored_chunks)}."
+                f"{total_chunks}, found {stored_count}."
             )
 
         if not await mark_job_completed(job_id, worker_id):

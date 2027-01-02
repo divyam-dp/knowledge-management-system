@@ -68,7 +68,7 @@ from app.repositories.document_repository import (
 
 from app.repositories.document_chunk_repository import (
     delete_document_chunks,
-    get_document_chunks,
+    count_document_chunks,
 )
 
 from app.repositories.folder_repository import get_folder_by_id
@@ -497,7 +497,7 @@ async def get_document_processing_status(
     )
 
     # Retrieve stored chunks.
-    chunks = await get_document_chunks(
+    chunk_count = await count_document_chunks(
         document_id,
         organization_id=document["organization_id"],
     )
@@ -509,7 +509,7 @@ async def get_document_processing_status(
         "processing_progress": document.get("processing_progress"),
         "processing_error": (job or {}).get("last_error") or document.get("processing_error"),
         "processing_job_id": (job or {}).get("id") or document.get("processing_job_id"),
-        "chunk_count": len(chunks),
+        "chunk_count": chunk_count,
     }
 
 

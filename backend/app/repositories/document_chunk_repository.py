@@ -284,6 +284,25 @@ async def get_document_chunks(
     return await cursor.to_list(length=None)
 
 
+async def count_document_chunks(
+    document_id: str,
+    organization_id: str,
+) -> int:
+    """Count chunks without materializing their content or embeddings."""
+    if not document_id:
+        raise ValueError("Document ID is required.")
+    if not organization_id:
+        raise ValueError("Organization ID is required.")
+
+    collection = get_database()[COLLECTION_NAME]
+    return await collection.count_documents(
+        {
+            "document_id": document_id,
+            "organization_id": organization_id,
+        }
+    )
+
+
 async def delete_document_chunks(
     document_id: str,
     organization_id: str,

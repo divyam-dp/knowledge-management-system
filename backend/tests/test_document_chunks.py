@@ -8,6 +8,26 @@ from pymongo import ReplaceOne
 from app.repositories import document_chunk_repository as repo
 
 
+@pytest.mark.asyncio
+async def test_count_document_chunks_uses_document_and_organization_filter(
+    monkeypatch,
+):
+    collection = MagicMock()
+    collection.count_documents = AsyncMock(return_value=12)
+    monkeypatch.setattr(
+        repo,
+        "get_database",
+        lambda: {repo.COLLECTION_NAME: collection},
+    )
+
+    result = await repo.count_document_chunks("doc-1", "org-1")
+
+    assert result == 12
+    collection.count_documents.assert_awaited_once_with(
+        {"document_id": "doc-1", "organization_id": "org-1"}
+    )
+
+
 def test_build_chunk_id_is_deterministic():
     assert repo.build_chunk_id("doc-1", 0) == "doc-1:0"
     assert repo.build_chunk_id("doc-1", 7) == "doc-1:7"

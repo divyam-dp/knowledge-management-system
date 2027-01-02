@@ -44,7 +44,7 @@ def configure_worker(
     chunk = MagicMock(return_value=chunks)
     encode = MagicMock(return_value=embeddings)
     replace = AsyncMock(return_value=len(chunks))
-    get_document_chunks = AsyncMock(return_value=chunks)
+    count_document_chunks = AsyncMock(return_value=len(chunks))
     mark_job_completed = AsyncMock(return_value=True)
     get_processing_job_by_id = AsyncMock(
         return_value={**job, "worker_id": "worker-1", "status": "processing"}
@@ -91,8 +91,8 @@ def configure_worker(
     )
     monkeypatch.setattr(
         document_worker,
-        "get_document_chunks",
-        get_document_chunks,
+        "count_document_chunks",
+        count_document_chunks,
     )
     monkeypatch.setattr(
         document_worker,
@@ -135,7 +135,7 @@ def configure_worker(
         chunk=chunk,
         encode=encode,
         replace=replace,
-        get_document_chunks=get_document_chunks,
+        count_document_chunks=count_document_chunks,
         mark_job_completed=mark_job_completed,
         get_processing_job_by_id=get_processing_job_by_id,
         is_job_cancelled=is_job_cancelled,
@@ -189,7 +189,7 @@ async def test_process_job_generates_and_stores_embeddings(monkeypatch):
     assert context.replace.await_args.kwargs["attempt_number"] == 1
 
     context.mark_job_completed.assert_awaited_once_with("job-1", "worker-1")
-    context.get_document_chunks.assert_awaited_once_with(
+    context.count_document_chunks.assert_awaited_once_with(
         "doc-1", organization_id="org-1"
     )
 
