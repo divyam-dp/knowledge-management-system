@@ -16,6 +16,7 @@ async def connect_to_mongodb() -> None:
         settings.MONGODB_URI,
         serverSelectionTimeoutMS=10000,
         connectTimeoutMS=10000,
+        socketTimeoutMS=30000,
     )
 
     try:

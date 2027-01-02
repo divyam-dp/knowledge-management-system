@@ -7,6 +7,38 @@ from app.api.v1.endpoints import assistant as assistant_endpoint
 from app.services import assistant_service
 
 
+def test_groq_client_uses_bounded_timeout_and_retries(monkeypatch):
+    constructor = MagicMock(return_value=object())
+    monkeypatch.setattr(assistant_service, "groq_client", None)
+    monkeypatch.setattr(assistant_service, "AsyncGroq", constructor)
+
+    assistant_service.get_groq_client()
+
+    constructor.assert_called_once_with(
+        api_key=assistant_service.settings.GROQ_API_KEY,
+        timeout=assistant_service.GROQ_REQUEST_TIMEOUT_SECONDS,
+        max_retries=assistant_service.GROQ_MAX_RETRIES,
+    )
+
+
+@pytest.mark.asyncio
+async def test_assistant_endpoint_maps_generation_failure_to_502(monkeypatch):
+    monkeypatch.setattr(
+        assistant_endpoint,
+        "ask_assistant",
+        AsyncMock(side_effect=RuntimeError("mocked provider failure")),
+    )
+
+    with pytest.raises(assistant_endpoint.HTTPException) as exc_info:
+        await assistant_endpoint.ask(
+            assistant_endpoint.AssistantAskRequest(query="Question?"),
+            current_user={"id": "user-1", "organization_id": "org-1"},
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == "Assistant service is temporarily unavailable."
+
+
 def make_chunk():
     return {
         "id": "doc-1:0",

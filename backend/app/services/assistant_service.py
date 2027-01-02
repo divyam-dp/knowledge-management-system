@@ -9,6 +9,8 @@ from app.repositories.document_repository import get_document_by_id
 logger = logging.getLogger(__name__)
 
 groq_client: AsyncGroq | None = None
+GROQ_REQUEST_TIMEOUT_SECONDS = 30.0
+GROQ_MAX_RETRIES = 1
 
 # Explicit attribution phrases that strongly indicate direct evidence
 # about authorship or factual claims. Used only as lightweight signals;
@@ -40,7 +42,11 @@ def get_groq_client() -> AsyncGroq:
         if not settings.GROQ_API_KEY:
             raise RuntimeError("GROQ_API_KEY is not configured.")
 
-        groq_client = AsyncGroq(api_key=settings.GROQ_API_KEY)
+        groq_client = AsyncGroq(
+            api_key=settings.GROQ_API_KEY,
+            timeout=GROQ_REQUEST_TIMEOUT_SECONDS,
+            max_retries=GROQ_MAX_RETRIES,
+        )
 
     return groq_client
 
