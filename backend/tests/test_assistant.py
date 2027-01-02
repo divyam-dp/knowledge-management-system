@@ -62,20 +62,22 @@ async def test_ask_assistant_generates_grounded_answer(monkeypatch):
     )
     monkeypatch.setattr(
         assistant_service,
-        "get_document_by_id",
+        "get_documents_by_ids",
         AsyncMock(
-            return_value={
-                "_id": "doc-1",
-                "organization_id": "org-1",
-                "name": "policy.txt",
-                "is_deleted": False,
-            }
+            return_value=[
+                {
+                    "id": "doc-1",
+                    "organization_id": "org-1",
+                    "name": "policy.txt",
+                    "is_deleted": False,
+                }
+            ]
         ),
     )
     monkeypatch.setattr(
         assistant_service,
-        "get_document_access_level",
-        AsyncMock(return_value="owner"),
+        "get_document_access_levels",
+        AsyncMock(return_value={"doc-1": "owner"}),
     )
 
     create = AsyncMock(
@@ -117,6 +119,74 @@ async def test_ask_assistant_generates_grounded_answer(monkeypatch):
     assert create.await_args.kwargs["model"] == (
         assistant_service.settings.GROQ_MODEL
     )
+
+
+@pytest.mark.asyncio
+async def test_assistant_reauthorizes_multiple_documents_in_one_batch(
+    monkeypatch,
+):
+    chunks = [
+        {**make_chunk(), "document_id": f"doc-{index}", "id": f"chunk-{index}"}
+        for index in range(3)
+    ]
+    documents = [
+        {
+            "id": f"doc-{index}",
+            "organization_id": "org-1",
+            "is_deleted": False,
+        }
+        for index in range(3)
+    ]
+    get_documents = AsyncMock(return_value=documents)
+    get_access_levels = AsyncMock(
+        return_value={f"doc-{index}": "owner" for index in range(3)}
+    )
+    monkeypatch.setattr(
+        assistant_service,
+        "semantic_search",
+        AsyncMock(return_value=chunks),
+    )
+    monkeypatch.setattr(
+        assistant_service,
+        "get_documents_by_ids",
+        get_documents,
+    )
+    monkeypatch.setattr(
+        assistant_service,
+        "get_document_access_levels",
+        get_access_levels,
+    )
+    create = AsyncMock(
+        return_value=SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="Grounded [Source 1].")
+                )
+            ]
+        )
+    )
+    monkeypatch.setattr(
+        assistant_service,
+        "groq_client",
+        SimpleNamespace(
+            chat=SimpleNamespace(
+                completions=SimpleNamespace(create=create)
+            )
+        ),
+    )
+
+    result = await assistant_service.ask_assistant(
+        query="What is in the documents?",
+        organization_id="org-1",
+        user_id="user-1",
+    )
+
+    get_documents.assert_awaited_once_with(["doc-0", "doc-1", "doc-2"])
+    get_access_levels.assert_awaited_once_with(
+        current_user={"id": "user-1", "organization_id": "org-1"},
+        documents=documents,
+    )
+    assert result["answer"] == "Grounded [Source 1]."
 
 
 @pytest.mark.asyncio

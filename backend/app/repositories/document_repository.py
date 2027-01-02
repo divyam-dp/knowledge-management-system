@@ -1110,14 +1110,15 @@ async def get_documents_by_ids(
     *,
     organization_id: str | None = None,
 ) -> list[dict]:
-    if not document_ids:
+    unique_ids = list(dict.fromkeys(document_ids))
+    if not unique_ids:
         return []
     collection = get_database()[COLLECTION_NAME]
-    query = {"_id": {"$in": document_ids}}
+    query = {"_id": {"$in": unique_ids}}
     if organization_id is not None:
         query["organization_id"] = organization_id
     cursor = collection.find(query)
-    docs = await cursor.to_list(length=len(document_ids))
+    docs = await cursor.to_list(length=len(unique_ids))
     for doc in docs:
         doc["id"] = doc.pop("_id")
     return docs

@@ -3,8 +3,8 @@ import re
 from groq import AsyncGroq
 from app.core.config import settings
 from app.services.vector_search_service import semantic_search
-from app.core.permissions import get_document_access_level
-from app.repositories.document_repository import get_document_by_id
+from app.core.permissions import get_document_access_levels
+from app.repositories.document_repository import get_documents_by_ids
 
 logger = logging.getLogger(__name__)
 
@@ -196,36 +196,33 @@ async def ask_assistant(
         "organization_id": organization_id,
     }
 
-    authorized_chunks = []
-    document_access_cache = {}
-
-    for chunk in retrieved_chunks:
-        document_id = chunk.get("document_id")
-
-        if not document_id:
-            continue
-
-        document_id = str(document_id)
-
-        if document_id not in document_access_cache:
-            document = await get_document_by_id(
-                document_id=document_id,
-            )
-
-            if document is None or document.get("is_deleted") is True:
-                document_access_cache[document_id] = False
-            else:
-                access_level = await get_document_access_level(
-                    current_user=current_user,
-                    document=document,
-                )
-
-                document_access_cache[document_id] = (
-                    access_level in {"owner", "admin", "member", "viewer"}
-                )
-
-        if document_access_cache[document_id]:
-            authorized_chunks.append(chunk)
+    document_ids = list(
+        dict.fromkeys(
+            str(chunk["document_id"])
+            for chunk in retrieved_chunks
+            if chunk.get("document_id")
+        )
+    )
+    documents = await get_documents_by_ids(document_ids)
+    documents = [
+        document
+        for document in documents
+        if document.get("is_deleted") is not True
+    ]
+    access_levels = await get_document_access_levels(
+        current_user=current_user,
+        documents=documents,
+    )
+    authorized_document_ids = {
+        document_id
+        for document_id, access_level in access_levels.items()
+        if access_level in {"owner", "admin", "member", "viewer"}
+    }
+    authorized_chunks = [
+        chunk
+        for chunk in retrieved_chunks
+        if str(chunk.get("document_id")) in authorized_document_ids
+    ]
 
     retrieved_chunks = authorized_chunks
 

@@ -667,18 +667,25 @@ async def test_assistant_reauthorizes_external_shared_document(monkeypatch):
         "semantic_search",
         AsyncMock(return_value=[chunk]),
     )
-    get_document = AsyncMock(
-        return_value={
-            "_id": "doc-1",
-            "organization_id": "org-a",
-            "name": "Shared.pdf",
-        }
+    get_documents = AsyncMock(
+        return_value=[
+            {
+                "id": "doc-1",
+                "organization_id": "org-a",
+                "name": "Shared.pdf",
+            }
+        ]
     )
-    monkeypatch.setattr(assistant_service, "get_document_by_id", get_document)
     monkeypatch.setattr(
         assistant_service,
-        "get_document_access_level",
-        AsyncMock(return_value="viewer"),
+        "get_documents_by_ids",
+        get_documents,
+    )
+    get_access_levels = AsyncMock(return_value={"doc-1": "viewer"})
+    monkeypatch.setattr(
+        assistant_service,
+        "get_document_access_levels",
+        get_access_levels,
     )
     client = MagicMock()
     client.chat.completions.create = AsyncMock(
@@ -700,7 +707,11 @@ async def test_assistant_reauthorizes_external_shared_document(monkeypatch):
 
     assert result["answer"] == "Grounded answer"
     assert result["sources"][0]["document_id"] == "doc-1"
-    assert get_document.await_args.kwargs == {"document_id": "doc-1"}
+    get_documents.assert_awaited_once_with(["doc-1"])
+    get_access_levels.assert_awaited_once_with(
+        current_user={"id": "recipient", "organization_id": "org-b"},
+        documents=get_documents.return_value,
+    )
 
 
 @pytest.mark.asyncio
@@ -716,13 +727,17 @@ async def test_assistant_drops_revoked_document_before_context(monkeypatch):
     )
     monkeypatch.setattr(
         assistant_service,
-        "get_document_by_id",
-        AsyncMock(return_value={"_id": "doc-1", "organization_id": "org-a"}),
+        "get_documents_by_ids",
+        AsyncMock(
+            return_value=[
+                {"id": "doc-1", "organization_id": "org-a"}
+            ]
+        ),
     )
     monkeypatch.setattr(
         assistant_service,
-        "get_document_access_level",
-        AsyncMock(return_value=None),
+        "get_document_access_levels",
+        AsyncMock(return_value={"doc-1": None}),
     )
     client = MagicMock()
     client.chat.completions.create = AsyncMock()
